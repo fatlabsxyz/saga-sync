@@ -4,7 +4,7 @@ import type { CanonicalEvent } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
 import { ChunkArchive } from "@saga-sync/producer";
 import { Manifest } from "@saga-sync/core";
-import { Client } from "./client.js";
+import { Client, NotPublishedError, AmbiguousStreamError } from "./client.js";
 import { DigestMismatchError } from "./verify.js";
 import {
   generateKeyPair,
@@ -287,11 +287,11 @@ describe("Client", () => {
       expect(got).toHaveLength(1);
     });
 
-    it("throws when no stream tracks the address", async () => {
+    it("throws NotPublishedError when no stream tracks the address", async () => {
       await publishStream("tornado-cash-1-eth-0.1", ADDR_A, "0x1", [evAt(ADDR_A, 1n)]);
       const client = new Client({ source });
       await expect(collect(client.streamEvents({ address: ADDR_B }))).rejects.toThrow(
-        /no stream tracks/,
+        NotPublishedError,
       );
     });
 
@@ -300,15 +300,27 @@ describe("Client", () => {
       const client = new Client({ source });
       await expect(
         collect(client.streamEvents({ address: ADDR_A, chainId: "0xaa36a7" })),
-      ).rejects.toThrow(/no stream tracks/);
+      ).rejects.toThrow(NotPublishedError);
     });
 
-    it("throws when the address matches multiple streams", async () => {
+    it("throws AmbiguousStreamError when the address matches multiple streams", async () => {
       await publishStream("tornado-cash-1-eth-0.1", ADDR_A, "0x1", [evAt(ADDR_A, 1n)]);
       await publishStream("railgun-1-main", ADDR_A, "0x1", [evAt(ADDR_A, 2n)]);
       const client = new Client({ source });
       await expect(collect(client.streamEvents({ address: ADDR_A }))).rejects.toThrow(
-        /multiple streams/,
+        AmbiguousStreamError,
+      );
+    });
+
+    it("does not report a missing manifest as NotPublishedError", async () => {
+      // The whole point of the typed error: a consumer that catches
+      // NotPublishedError to fall back to the chain must NOT also catch
+      // "the source is unreachable / unsigned / corrupt".
+      const client = new Client({ source }); // nothing published
+      const attempt = client.resolveProtocolId({ address: ADDR_A });
+      await expect(attempt).rejects.toThrow(/manifest not found/);
+      await expect(client.resolveProtocolId({ address: ADDR_A })).rejects.not.toThrow(
+        NotPublishedError,
       );
     });
 

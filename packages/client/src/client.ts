@@ -110,8 +110,11 @@ export class Client {
     return (prefix === undefined ? ids : ids.filter((id) => matchesFamily(id, prefix))).sort();
   }
 
-  // Resolve an address selector to exactly one stream id (or throw if none / more
-  // than one match). Exposed so a caller can resolve without streaming.
+  // Resolve an address selector to exactly one stream id. Exposed so a caller
+  // can resolve without streaming. Throws NotPublishedError when no stream
+  // tracks the address (the "fall back to the chain" signal) and
+  // AmbiguousStreamError when more than one does; all other throws are fetch
+  // or verification failures.
   async resolveProtocolId(selector: ProtocolSelector): Promise<string> {
     return resolveOne(await this.fetchManifest(), selector);
   }
@@ -217,10 +220,42 @@ function matchesFamily(id: string, prefix: string): boolean {
   return id === prefix || id.startsWith(`${prefix}-`);
 }
 
+// Thrown when an address selector matches no stream in the manifest: the
+// publisher simply does not serve this address. This is the ONLY resolution
+// failure that means "fall back to the chain". Network failures, digest
+// mismatches, and signature errors throw their own types instead — a consumer
+// catching this must not swallow those (SPEC §3.5: "not published" is neither
+// "did not happen" nor "failed to verify").
+export class NotPublishedError extends Error {
+  readonly selector: ProtocolSelector;
+  constructor(selector: ProtocolSelector, on: string) {
+    super(`no stream tracks address ${selector.address}${on} in this manifest`);
+    this.name = "NotPublishedError";
+    this.selector = selector;
+  }
+}
+
+// Thrown when an address selector matches more than one stream. The data is
+// published — the selector is underspecified — so treating this as
+// "not published" (e.g. silently switching to RPC) would hide a misconfiguration.
+export class AmbiguousStreamError extends Error {
+  readonly selector: ProtocolSelector;
+  readonly matches: string[];
+  constructor(selector: ProtocolSelector, on: string, matches: string[]) {
+    super(
+      `address ${selector.address}${on} matches multiple streams ` +
+        `(${matches.join(", ")}); pass a protocol id to disambiguate`,
+    );
+    this.name = "AmbiguousStreamError";
+    this.selector = selector;
+    this.matches = matches;
+  }
+}
+
 // Resolve an address selector against a manifest to exactly one protocol id.
 // Matches on `trackedAddresses` (case-insensitive) and, when given, `chainId`
-// (compared numerically). Throws on zero or multiple matches — a selector must
-// name one stream.
+// (compared numerically). Throws NotPublishedError on zero matches and
+// AmbiguousStreamError on multiple — a selector must name one stream.
 function resolveOne(manifest: Manifest, selector: ProtocolSelector): string {
   const addr = selector.address.toLowerCase();
   const matches = manifest.protocolIds().filter((id) => {
@@ -231,17 +266,8 @@ function resolveOne(manifest: Manifest, selector: ProtocolSelector): string {
     return cid !== undefined && sameQuantity(cid, selector.chainId);
   });
   const on = selector.chainId ? ` on chain ${selector.chainId}` : "";
-  if (matches.length === 0) {
-    throw new Error(
-      `streamEvents: no stream tracks address ${selector.address}${on} in this manifest`,
-    );
-  }
-  if (matches.length > 1) {
-    throw new Error(
-      `streamEvents: address ${selector.address}${on} matches multiple streams ` +
-        `(${matches.join(", ")}); pass a protocol id to disambiguate`,
-    );
-  }
+  if (matches.length === 0) throw new NotPublishedError(selector, on);
+  if (matches.length > 1) throw new AmbiguousStreamError(selector, on, matches);
   return matches[0]!;
 }
 
