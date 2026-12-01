@@ -142,6 +142,19 @@ describe("Client", () => {
     expect(chunkGets).toHaveLength(1);
   });
 
+  it("drops straddling-chunk events outside the window, sealed and hot", async () => {
+    await publish(
+      source,
+      [{ from: 0n, to: 10n, events: [event(2n), event(8n)] }],
+      { from: 10n, to: 20n, events: [event(12n), event(18n)] },
+    );
+    const client = new Client({ source });
+    // Half-open [8, 12): the straddling sealed chunk keeps 0x8 and sheds 0x2;
+    // the straddling hot head contributes nothing (0xc is the exclusive end).
+    const got = await collect(client.streamEvents(PID, { fromBlock: 8n, toBlock: 12n }));
+    expect(got.map((e) => e.blockNumber)).toEqual(["0x8"]);
+  });
+
   it("cache: second run reads sealed chunks from cache, re-fetches the hot head", async () => {
     await publish(
       source,

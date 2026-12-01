@@ -28,6 +28,10 @@ export type ClientOptions = {
 };
 
 export type StreamOptions = {
+  // Block window, half-open like the chunk ranges: records are yielded with
+  // fromBlock <= blockNumber < toBlock. Enforced per record at emit — chunk
+  // selection is coarse (chunks merely overlapping are fetched), so records of
+  // a straddling chunk outside the window are dropped here.
   fromBlock?: bigint;
   toBlock?: bigint;
   // Restrict the stream to events emitted by these contract addresses. Useful
@@ -120,10 +124,12 @@ export class Client {
   }
 
   // Layer 3: merged event stream for a protocol. Yields events in block order
-  // across all sealed chunks in the optional [fromBlock, toBlock) window,
-  // then the hot head (re-fetched every call, never cached). `target` is either
-  // a protocol id or an address selector; a selector resolves to one stream and
-  // implicitly filters to that address.
+  // across all sealed chunks in the optional half-open [fromBlock, toBlock)
+  // window, then the hot head (re-fetched every call, never cached). The window
+  // is enforced per event: a chunk straddling a bound is fetched whole but only
+  // its in-window events are emitted. `target` is either a protocol id or an
+  // address selector; a selector resolves to one stream and implicitly filters
+  // to that address.
   async *streamEvents(
     target: StreamTarget,
     opts: StreamOptions = {},
@@ -158,7 +164,18 @@ export class Client {
       "event topic(s)",
       (e) => e.eventTopic,
     );
-    const keep = (e: CanonicalRecord): boolean => keepAddress(e) && keepTopic(e);
+    // Enforce the window per record: chunk selection is by overlap, so a chunk
+    // straddling fromBlock/toBlock also holds records outside the window.
+    const { fromBlock, toBlock } = effectiveOpts;
+    const keep = (e: CanonicalRecord): boolean => {
+      const b = BigInt(e.blockNumber);
+      return (
+        (fromBlock === undefined || b >= fromBlock) &&
+        (toBlock === undefined || b < toBlock) &&
+        keepAddress(e) &&
+        keepTopic(e)
+      );
+    };
     const expect: ChunkExpectations = {
       extraLogFields: manifest.extraLogFields(protocolId) ?? [],
     };

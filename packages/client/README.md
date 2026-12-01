@@ -56,8 +56,10 @@ for await (const e of client.streamEvents(id)) all.push(e);
 
 `streamEvents(id, opts)` accepts:
 
-- **`from` / `to`** — restrict to a block range (`[from, to)`); only overlapping
-  chunks are fetched.
+- **`fromBlock` / `toBlock`** — restrict to a half-open block window
+  (`[fromBlock, toBlock)`). Only overlapping chunks are fetched, and the window
+  is enforced per event: records of a straddling chunk outside the range are
+  never emitted.
 - **`addresses`** — keep only events from these contract addresses.
 - **`eventTopics`** — keep only these event `topic0`s (event types).
 
