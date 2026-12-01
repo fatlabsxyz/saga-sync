@@ -104,7 +104,7 @@ export async function cmdProtocols(client: Client, opts: { json: boolean }): Pro
     rows.map((r) => [
       r.protocolId,
       String(r.sealedChunks),
-      `${r.fromBlock ?? "-"} → ${r.lastCoveredBlock ?? "-"}`,
+      `[${r.fromBlock ?? "-"},${r.lastCoveredBlock ?? "-"})`,
       r.hotHead ? "yes" : "no",
       humanBytes(BigInt(r.totalSize)),
     ]),
@@ -184,7 +184,9 @@ export async function cmdHead(
   if (!manifest.protocolIds().includes(id)) throw new Error(`unknown protocol "${id}"`);
   const last = manifest.lastCoveredBlock(id);
   const hot = manifest.hotHead(id);
-  const stale = opts.sinceBlock !== undefined && (last === null || last <= opts.sinceBlock);
+  // `last` is the EXCLUSIVE coverage end (SPEC §5): blocks past sinceBlock are
+  // covered iff last - 1 > sinceBlock, i.e. last > sinceBlock + 1.
+  const stale = opts.sinceBlock !== undefined && (last === null || last <= opts.sinceBlock + 1n);
 
   if (opts.json) {
     const text = JSON.stringify(
@@ -198,7 +200,13 @@ export async function cmdHead(
     return { text, stale };
   }
 
-  const lines = [`last covered block: ${hexOrNull(last) ?? "-"}`];
+  // Human view shows the last block that actually holds data; the JSON
+  // `lastCoveredBlock` key keeps the raw (exclusive) coverage end.
+  const lines = [
+    last !== null && last > 0n
+      ? `last covered block: ${numberToHex(last - 1n)} (coverage end ${hexOrNull(last)}, exclusive)`
+      : "last covered block: -",
+  ];
   if (hot) lines.push(`hot head:           ${hot.fromBlock} → ${hot.toBlock}`);
   if (opts.sinceBlock !== undefined) {
     lines.push(

@@ -56,7 +56,9 @@ mutation. The **normative on-the-wire schema** is in the root
 [SPEC.md §3.1](../../SPEC.md); this is the class API.
 
 - **Reads**: `sealedChunks(id)`, `hotHead(id)`, `protocolIds()`,
-  `firstCoveredBlock(id)` / `lastCoveredBlock(id)`, `gaps(id)`, plus the metadata
+  `firstCoveredBlock(id)` / `lastCoveredBlock(id)` (inclusive start / **exclusive**
+  end per SPEC §5 — the highest block with data is `lastCoveredBlock - 1`),
+  `gaps(id)`, plus the metadata
   accessors `protocolName`/`protocolMetadata`/`chainId`/`trackedAddresses`/
   `trackedEventTopics`/`extraLogFields`.
 - **Mutations** (serialized through an internal mutex): `appendChunk`,
