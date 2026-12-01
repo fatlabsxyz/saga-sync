@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { gzipSync } from "node:zlib";
 import type { CanonicalEvent } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
@@ -208,6 +208,63 @@ describe("Client", () => {
     expect(() => new Client({ source, concurrency: 0 })).toThrow(/concurrency/);
   });
 
+  it("rejects an invalid manifestTtlMs", () => {
+    expect(() => new Client({ source, manifestTtlMs: -1 })).toThrow(/ttlMs/);
+  });
+
+  describe("manifest snapshot cache (manifestTtlMs)", () => {
+    it("shares one index.json fetch across sequential and concurrent calls", async () => {
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      const client = new Client({ source, manifestTtlMs: 60_000 });
+      source.getCalls = [];
+      const [a, b] = await Promise.all([client.coverage(PID), client.coverage(PID)]);
+      await client.listProtocols();
+      expect(source.getCalls.filter((k) => k === "index.json")).toHaveLength(1);
+      expect(a).toEqual(b);
+    });
+
+    it("serves a fresh snapshot after the TTL expires", async () => {
+      // Fake clock: the TTL is a Date.now() deadline, so time can be advanced
+      // deterministically instead of slept through.
+      vi.useFakeTimers();
+      try {
+        await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+        const client = new Client({ source, manifestTtlMs: 5 });
+        expect((await client.coverage(PID)).lastCoveredBlock).toBe(2n);
+        vi.advanceTimersByTime(6);
+        await publish(source, [
+          { from: 1n, to: 2n, events: [event(1n)] },
+          { from: 2n, to: 3n, events: [event(2n)] },
+        ]);
+        expect((await client.coverage(PID)).lastCoveredBlock).toBe(3n);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not cache failures", async () => {
+      const client = new Client({ source, manifestTtlMs: 60_000 });
+      await expect(client.fetchManifest()).rejects.toThrow(/manifest not found/);
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      expect((await client.coverage(PID)).protocolId).toBe(PID);
+    });
+
+    it("keeps coverage and stream on the same snapshot", async () => {
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      const client = new Client({ source, manifestTtlMs: 60_000 });
+      const before = (await client.coverage(PID)).lastCoveredBlock;
+      // A new publication lands after coverage was read: the stream still uses
+      // the SAME snapshot (no second index.json fetch, no disagreement).
+      await publish(source, [
+        { from: 1n, to: 2n, events: [event(1n)] },
+        { from: 2n, to: 3n, events: [event(2n)] },
+      ]);
+      const got = await collect(client.streamEvents(PID));
+      expect(got).toHaveLength(1);
+      expect(before).toBe(2n);
+    });
+  });
+
   describe("streamEvents address filter", () => {
     const ADDR_A = "0x12d66f87a04a9e220743712ce6d9bb1b5616b8fc" as const;
     const ADDR_B = "0x47ce0c6ed5b0ce3d3a51fdb1c52dc66a7c3c2936" as const;
@@ -289,6 +346,16 @@ describe("Client", () => {
       await publishStream("tornado-cash-1-eth-0.1", ADDR_A, "0x1", [evAt(ADDR_A, 1n)]);
       const client = new Client({ source });
       expect(await client.resolveProtocolId({ address: ADDR_A })).toBe("tornado-cash-1-eth-0.1");
+    });
+
+    it("coverage resolves a selector and reports both ends (end exclusive)", async () => {
+      await publishStream("tornado-cash-1-eth-0.1", ADDR_A, "0x1", [evAt(ADDR_A, 1n)]);
+      const client = new Client({ source });
+      expect(await client.coverage({ address: ADDR_A })).toEqual({
+        protocolId: "tornado-cash-1-eth-0.1",
+        firstCoveredBlock: 1n,
+        lastCoveredBlock: 10n, // sealed [1,10): 9 is the last block with data
+      });
     });
 
     it("matches the address case-insensitively and honors the chainId guard", async () => {

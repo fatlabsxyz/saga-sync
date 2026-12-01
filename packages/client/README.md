@@ -180,8 +180,11 @@ were mirrored from that source and are only as good as it is.
   head, sealed fetched with a bounded-concurrency sliding window and optionally
   cached to a local `Store`). `target` is a protocol id **or** a
   `{ address, chainId? }` selector. `resolveProtocolId(selector)` resolves a
-  selector to an id without streaming; `listProtocols(prefix?)` enumerates ids;
-  plus manifest inspection helpers.
+  selector to an id without streaming; `coverage(target)` answers a stream's
+  covered range `{ firstCoveredBlock, lastCoveredBlock }` (inclusive start,
+  exclusive end); `listProtocols(prefix?)` enumerates ids. Set
+  `manifestTtlMs` to let a coverage + stream round share one verified manifest
+  snapshot — and one `index.json` fetch — instead of competing ones.
 - **`loadManifest(store, key, { publicKey? })`** — one fetch; verifies the signature
   when a key is supplied. Re-uses core's `Manifest` so the shape is defined once.
 - **`decodeAndVerify` / `fetchChunkFrom(store, meta)`** — the fetch→gunzip→verify→

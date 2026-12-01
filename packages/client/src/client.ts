@@ -7,6 +7,7 @@ import { Manifest } from "@saga-sync/core";
 import { decodeAndVerify, fetchChunkFrom, ChunkNotFoundError } from "./fetch.js";
 import type { ChunkExpectations } from "./verify.js";
 import { loadManifest, selectSealedChunks, selectHotHead } from "./manifest.js";
+import { SnapshotCache } from "./snapshot-cache.js";
 
 export type ClientOptions = {
   // Where the published manifest + chunks live. Typically an HttpStore over
@@ -25,6 +26,15 @@ export type ClientOptions = {
   // The algorithm is inferred from each key's length; verification passes if any
   // configured key verifies. See `LoadManifestOptions.publicKey`.
   publicKey?: string | string[];
+  // Cache the fetched (and verified) manifest in memory for this many
+  // milliseconds, so a consumer's coverage + stream round — resolveProtocolId,
+  // coverage, streamEvents — shares ONE snapshot and pays one index.json fetch
+  // instead of one per call (per manifest key). Concurrent calls coalesce into
+  // a single in-flight fetch; a failed fetch is never cached. Default 0: every
+  // fetchManifest goes to the source. Hot heads are unaffected: streamEvents
+  // always re-reads the chunk files for a hot head it selected from the
+  // snapshot.
+  manifestTtlMs?: number;
 };
 
 export type StreamOptions = {
@@ -63,6 +73,14 @@ export type ProtocolSelector = {
 // `streamEvents` accepts either a protocol id or an address selector.
 export type StreamTarget = string | ProtocolSelector;
 
+// One stream's covered range from a single manifest snapshot; see
+// `Client.coverage`. `lastCoveredBlock` is the exclusive coverage end.
+export type StreamCoverage = {
+  protocolId: string;
+  firstCoveredBlock: bigint | null;
+  lastCoveredBlock: bigint | null;
+};
+
 const DEFAULT_CONCURRENCY = 4;
 
 // The consumer's entry point. Holds a (source, optional cache) pair and offers
@@ -73,6 +91,7 @@ export class Client {
   private readonly cache: Store | undefined;
   private readonly concurrency: number;
   private readonly publicKey: string | string[] | undefined;
+  private readonly manifestCache: SnapshotCache<Manifest>;
 
   constructor(opts: ClientOptions) {
     this.source = opts.source;
@@ -82,12 +101,32 @@ export class Client {
     if (!Number.isInteger(this.concurrency) || this.concurrency < 1) {
       throw new Error(`concurrency must be a positive integer; got ${opts.concurrency}`);
     }
+    // SnapshotCache validates ttlMs; a bad manifestTtlMs throws here.
+    this.manifestCache = new SnapshotCache(opts.manifestTtlMs ?? 0);
   }
 
-  // Layer 1: fetch and parse the manifest (verifying its signature when a public
-  // key was configured).
+  // Layer 1: Fetch and parse the manifest (verifying the signature when a public
+  // key was configured). Snapshots are cached per key for `manifestTtlMs`.
   fetchManifest(key: string = "index.json"): Promise<Manifest> {
-    return loadManifest(this.source, key, { publicKey: this.publicKey });
+    return this.manifestCache.get(key, () =>
+      loadManifest(this.source, key, { publicKey: this.publicKey }),
+    );
+  }
+
+  // Coverage of one stream from ONE manifest snapshot: resolves a selector (if
+  // given) and reports the covered range. `firstCoveredBlock` is inclusive,
+  // `lastCoveredBlock` is the EXCLUSIVE end (SPEC §5) — data exists up to it
+  // minus one; a chain scan resumes AT it. Both null when the stream has no
+  // chunks yet (or the id is unknown). Throws NotPublishedError /
+  // AmbiguousStreamError for selectors, like resolveProtocolId.
+  async coverage(target: StreamTarget): Promise<StreamCoverage> {
+    const manifest = await this.fetchManifest();
+    const protocolId = typeof target === "string" ? target : resolveOne(manifest, target);
+    return {
+      protocolId,
+      firstCoveredBlock: manifest.firstCoveredBlock(protocolId),
+      lastCoveredBlock: manifest.lastCoveredBlock(protocolId),
+    };
   }
 
   // Layer 2: fetch one chunk by its manifest entry. Goes through the cache
