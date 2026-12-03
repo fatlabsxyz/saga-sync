@@ -250,17 +250,42 @@ describe("Client", () => {
       await expect(collect(client.streamEvents(PID))).rejects.toThrow(/\[0x2,0x9\)/);
     });
 
-    it("a post-crash overlap at the seam is not a gap", async () => {
-      await sealChunk(1n, 9n);
+  });
+
+  describe("post-crash sealed/hot overlap", () => {
+    // The producer sealed [1,9) but crashed before clearing the hot head
+    // [5,10), so blocks 5..8 are served twice. Not a gap, and not duplicated:
+    // sealed is authoritative, the hot head contributes only blocks >= 9.
+    beforeEach(async () => {
+      await publish(
+        source,
+        [{ from: 1n, to: 9n, events: [event(1n), event(5n), event(8n)] }],
+        { from: 5n, to: 10n, events: [event(5n), event(8n), event(9n)] },
+      );
+    });
+
+    it("emits each overlapped record once, from the sealed chunk", async () => {
+      const got = await collect(new Client({ source }).streamEvents(PID));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x5", "0x8", "0x9"]);
+    });
+
+    it("dedupes inside a window that straddles the seam", async () => {
+      const got = await collect(
+        new Client({ source }).streamEvents(PID, { fromBlock: 6n, toBlock: 10n }),
+      );
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x8", "0x9"]);
+    });
+
+    it("does not fetch a hot head wholly inside sealed coverage", async () => {
+      // Seal [9,12) on top: the hot head [5,10) is now entirely covered.
       const archive = new ChunkArchive(source);
       const manifest = await Manifest.load(source);
-      // The hot head re-serves 5..8: the producer crashed after sealing but
-      // before clearing it. Coverage overlaps; nothing is missing.
-      const hot = await archive.writeHotHead(PID, [event(5n)], { from: 5n, to: 10n });
-      await manifest.setHotHead(PID, hot);
+      await manifest.appendChunk(PID, await archive.seal(PID, [event(9n)], { from: 9n, to: 12n }));
       await manifest.flush();
-      const client = new Client({ source });
-      await expect(collect(client.streamEvents(PID))).resolves.toHaveLength(2);
+      source.getCalls = [];
+      const got = await collect(new Client({ source }).streamEvents(PID));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x5", "0x8", "0x9"]);
+      expect(source.getCalls.filter((k) => k.includes(".hot."))).toEqual([]);
     });
   });
 

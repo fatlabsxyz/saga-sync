@@ -181,7 +181,8 @@ were mirrored from that source and are only as good as it is.
 ## Library API
 
 - **`Client`** — `streamEvents(target, opts?)` (merged sealed chunks then the hot
-  head, sealed fetched with a bounded-concurrency sliding window and optionally
+  head — hot-head records a sealed chunk already covers, left by a producer
+  crash, are skipped rather than emitted twice — sealed fetched with a bounded-concurrency sliding window and optionally
   cached to a local `Store`). `target` is a protocol id **or** a
   `{ address, chainId? }` selector. `resolveProtocolId(selector)` resolves a
   selector to an id without streaming; `coverage(target)` answers a stream's

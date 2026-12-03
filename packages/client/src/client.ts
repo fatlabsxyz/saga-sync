@@ -233,9 +233,19 @@ export class Client {
       for (const event of events) if (keep(event)) yield event;
     }
 
-    if (hot) {
+    // Post-crash overlap: the producer sealed a chunk but died before clearing
+    // the hot head, so the hot head re-serves blocks the sealed chain already
+    // covers. Sealed is authoritative there; emitting both would duplicate
+    // those records. A hot head wholly inside sealed coverage is not fetched.
+    const allSealed = manifest.sealedChunks(protocolId);
+    const sealedTo =
+      allSealed.length > 0 ? BigInt(allSealed[allSealed.length - 1]!.toBlock) : null;
+    if (hot && (sealedTo === null || BigInt(hot.toBlock) > sealedTo)) {
       const events = await fetchChunkFrom(this.source, hot, expect);
-      for (const event of events) if (keep(event)) yield event;
+      for (const event of events) {
+        if (sealedTo !== null && BigInt(event.blockNumber) < sealedTo) continue;
+        if (keep(event)) yield event;
+      }
     }
   }
 
