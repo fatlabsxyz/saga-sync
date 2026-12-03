@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, expectTypeOf, beforeEach, vi } from "vitest";
 import { gzipSync } from "node:zlib";
-import type { CanonicalEvent } from "@saga-sync/core";
+import type { CanonicalEvent, CanonicalEntity, CanonicalRecord } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
 import { ChunkArchive } from "@saga-sync/producer";
 import { Manifest } from "@saga-sync/core";
-import { Client, NotPublishedError, AmbiguousStreamError, StreamGapError } from "./client.js";
+import { Client, NotPublishedError, AmbiguousStreamError, StreamGapError, RecordKindError } from "./client.js";
+import type { StreamOptions, StreamTarget } from "./client.js";
 import { DigestMismatchError } from "./verify.js";
 import {
   generateKeyPair,
@@ -286,6 +287,113 @@ describe("Client", () => {
       const got = await collect(new Client({ source }).streamEvents(PID));
       expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x5", "0x8", "0x9"]);
       expect(source.getCalls.filter((k) => k.includes(".hot."))).toEqual([]);
+    });
+  });
+
+  describe("kind (record-kind assertion)", () => {
+    const ENTITY_PID = "railgun-1-ops";
+    const op = (block: bigint): CanonicalEntity => ({
+      entity: "railgun-operation",
+      blockNumber: `0x${block.toString(16)}`,
+      transactionIndex: "0x0",
+      opIndex: "0x0",
+    });
+    // Seal one chunk per range (and an optional hot head) for any record kind.
+    async function publishRecords(
+      id: string,
+      sealed: { from: bigint; to: bigint; records: CanonicalRecord[] }[],
+      hot?: { from: bigint; to: bigint; records: CanonicalRecord[] },
+    ): Promise<void> {
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      for (const r of sealed) {
+        await manifest.appendChunk(id, await archive.seal(id, r.records, { from: r.from, to: r.to }));
+      }
+      if (hot) {
+        await manifest.setHotHead(id, await archive.writeHotHead(id, hot.records, { from: hot.from, to: hot.to }));
+      }
+      await manifest.flush();
+    }
+    async function caught(it: AsyncIterable<unknown>): Promise<unknown> {
+      try {
+        for await (const _ of it) void _;
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    }
+
+    it("kind 'log' yields a log stream, typed as CanonicalEvent", async () => {
+      await publish(source, [{ from: 1n, to: 3n, events: [event(1n), event(2n)] }]);
+      const out: CanonicalEvent[] = [];
+      for await (const e of new Client({ source }).streamEvents(PID, { kind: "log" })) {
+        expectTypeOf(e).toEqualTypeOf<CanonicalEvent>();
+        out.push(e);
+      }
+      expect(out.map((e) => e.blockNumber)).toEqual(["0x1", "0x2"]);
+    });
+
+    it("kind 'entity' yields an entity stream, typed as CanonicalEntity", async () => {
+      await publishRecords(ENTITY_PID, [{ from: 1n, to: 3n, records: [op(1n), op(2n)] }]);
+      const out: CanonicalEntity[] = [];
+      for await (const e of new Client({ source }).streamEvents(ENTITY_PID, { kind: "entity" })) {
+        expectTypeOf(e).toEqualTypeOf<CanonicalEntity>();
+        out.push(e);
+      }
+      expect(out.map((e) => e.entity)).toEqual(["railgun-operation", "railgun-operation"]);
+    });
+
+    it("kind 'log' throws RecordKindError on an entity stream", async () => {
+      await publishRecords(ENTITY_PID, [{ from: 1n, to: 3n, records: [op(1n)] }]);
+      const err = await caught(new Client({ source }).streamEvents(ENTITY_PID, { kind: "log" }));
+      expect(err).toBeInstanceOf(RecordKindError);
+      expect(err).toMatchObject({ protocolId: ENTITY_PID, expected: "log", found: "railgun-operation" });
+    });
+
+    it("kind 'entity' throws RecordKindError on a log stream", async () => {
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      const err = await caught(new Client({ source }).streamEvents(PID, { kind: "entity" }));
+      expect(err).toBeInstanceOf(RecordKindError);
+      expect(err).toMatchObject({ protocolId: PID, expected: "entity", found: "log" });
+    });
+
+    it("throws on a wrong-kind record outside the window, which the window would hide", async () => {
+      // The chunk [1,10) is fetched for the window [5,10); its entity at block 1
+      // is out of window but still proves the stream is the wrong kind.
+      await publishRecords(ENTITY_PID, [{ from: 1n, to: 10n, records: [op(1n)] }]);
+      const err = await caught(
+        new Client({ source }).streamEvents(ENTITY_PID, { kind: "log", fromBlock: 5n }),
+      );
+      expect(err).toBeInstanceOf(RecordKindError);
+    });
+
+    it("throws on a wrong-kind record in the hot head", async () => {
+      await publishRecords(ENTITY_PID, [], { from: 1n, to: 3n, records: [op(1n)] });
+      const err = await caught(new Client({ source }).streamEvents(ENTITY_PID, { kind: "log" }));
+      expect(err).toBeInstanceOf(RecordKindError);
+    });
+
+    it("without kind, an entity stream streams as before", async () => {
+      await publishRecords(ENTITY_PID, [{ from: 1n, to: 3n, records: [op(1n), op(2n)] }]);
+      const out: CanonicalRecord[] = [];
+      for await (const e of new Client({ source }).streamEvents(ENTITY_PID)) {
+        expectTypeOf(e).toEqualTypeOf<CanonicalRecord>();
+        out.push(e);
+      }
+      expect(out).toHaveLength(2);
+    });
+
+    it.each([
+      ["an address selector", { address: event(1n).contractAddress }, {}],
+      ["addresses", PID, { addresses: [event(1n).contractAddress] }],
+      ["eventTopics", PID, { eventTopics: [event(1n).eventTopic] }],
+    ] as [string, StreamTarget, StreamOptions][])("kind 'entity' with %s throws up front", async (_, target, extra) => {
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      const err = await caught(
+        new Client({ source }).streamEvents(target, { kind: "entity", ...extra }),
+      );
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toMatch(/kind 'entity' cannot be combined/);
     });
   });
 

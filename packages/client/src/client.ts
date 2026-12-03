@@ -1,4 +1,4 @@
-import type { CanonicalEvent, CanonicalRecord } from "@saga-sync/core";
+import type { CanonicalEntity, CanonicalEvent, CanonicalRecord } from "@saga-sync/core";
 import { isEntityRecord } from "@saga-sync/core";
 import type { Hex } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
@@ -57,7 +57,18 @@ export type StreamOptions = {
   // `addresses`: case-insensitive, post-decode, and throws on a topic the stream
   // does not track (see the manifest's `trackedEventTopics`).
   eventTopics?: Hex[];
+  // Assert the stream's record kind (SPEC §3.4: a stream carries one kind).
+  // 'log' types the stream as CanonicalEvent, 'entity' as CanonicalEntity; the
+  // first record of the other kind in any fetched chunk — in-window or not —
+  // throws RecordKindError rather than being skipped, so pointing a consumer at
+  // the wrong stream fails loudly instead of yielding an empty history. The
+  // manifest does not declare a stream's kind, so this surfaces on the first
+  // chunk, not up front. Omit to accept either kind (CanonicalRecord).
+  kind?: RecordKind;
 };
+
+// The two record kinds of SPEC §3.4.
+export type RecordKind = "log" | "entity";
 
 // Selects a stream by an on-chain contract address instead of its protocol id.
 // The client resolves it against the manifest's `trackedAddresses` (and
@@ -171,10 +182,36 @@ export class Client {
   // to that address. Throws StreamGapError when the published chain has a hole
   // (interior or sealed→hot seam) inside the window — a consumer must fill it
   // from the chain or fail, never silently miss those events.
+  //
+  // `opts.kind` narrows the yielded type and asserts the stream's record kind;
+  // see StreamOptions.kind.
+  streamEvents(
+    target: StreamTarget,
+    opts: StreamOptions & { kind: "log" },
+  ): AsyncGenerator<CanonicalEvent, void, void>;
+  streamEvents(
+    target: StreamTarget,
+    opts: StreamOptions & { kind: "entity" },
+  ): AsyncGenerator<CanonicalEntity, void, void>;
+  streamEvents(
+    target: StreamTarget,
+    opts?: StreamOptions,
+  ): AsyncGenerator<CanonicalRecord, void, void>;
   async *streamEvents(
     target: StreamTarget,
     opts: StreamOptions = {},
   ): AsyncGenerator<CanonicalRecord, void, void> {
+    // Address and topic are log fields: with them, an entity stream could only
+    // ever yield nothing, so asking for both is a contradiction, not a filter.
+    if (
+      opts.kind === "entity" &&
+      (typeof target !== "string" || opts.addresses !== undefined || opts.eventTopics !== undefined)
+    ) {
+      throw new Error(
+        "streamEvents: kind 'entity' cannot be combined with an address selector, " +
+          "addresses or eventTopics (entity records have no address or topic)",
+      );
+    }
     const manifest = await this.fetchManifest();
     let protocolId: string;
     let effectiveOpts = opts;
@@ -189,6 +226,7 @@ export class Client {
       protocolId = resolveOne(manifest, target);
       effectiveOpts = { ...opts, addresses: [target.address] };
     }
+
     // Refuse to stream a window that straddles a hole (interior or sealed→hot
     // seam): silently skipping the range would drop its events (SPEC §3.5).
     const { fromBlock, toBlock } = effectiveOpts;
@@ -225,12 +263,25 @@ export class Client {
         keepTopic(e)
       );
     };
+    // Checked on every fetched record, before the window, sealed/hot overlap
+    // and filters, which would otherwise hide a wrong-kind record.
+    const { kind } = opts;
+    const checkKind = (e: CanonicalRecord): void => {
+      if (kind === undefined) return;
+      const entity = isEntityRecord(e);
+      if (entity !== (kind === "entity")) {
+        throw new RecordKindError(protocolId, kind, entity ? e.entity : "log");
+      }
+    };
     const expect: ChunkExpectations = {
       extraLogFields: manifest.extraLogFields(protocolId) ?? [],
     };
 
     for await (const events of this.fetchSealedOrdered(sealed, expect)) {
-      for (const event of events) if (keep(event)) yield event;
+      for (const event of events) {
+        checkKind(event);
+        if (keep(event)) yield event;
+      }
     }
 
     // Post-crash overlap: the producer sealed a chunk but died before clearing
@@ -243,6 +294,7 @@ export class Client {
     if (hot && (sealedTo === null || BigInt(hot.toBlock) > sealedTo)) {
       const events = await fetchChunkFrom(this.source, hot, expect);
       for (const event of events) {
+        checkKind(event);
         if (sealedTo !== null && BigInt(event.blockNumber) < sealedTo) continue;
         if (keep(event)) yield event;
       }
@@ -369,6 +421,25 @@ export class StreamGapError extends Error {
     this.name = "StreamGapError";
     this.protocolId = protocolId;
     this.gaps = gaps;
+  }
+}
+
+// Thrown by streamEvents with `kind` set when a fetched record is of the other
+// kind: the target is not the stream the caller thinks it is. `found` is the
+// entity kind name (e.g. "railgun-operation") or "log".
+export class RecordKindError extends Error {
+  readonly protocolId: string;
+  readonly expected: RecordKind;
+  readonly found: string;
+  constructor(protocolId: string, expected: RecordKind, found: string) {
+    super(
+      `stream "${protocolId}" carries ${found === "log" ? "log" : `entity ("${found}")`} ` +
+        `records, but kind '${expected}' was requested`,
+    );
+    this.name = "RecordKindError";
+    this.protocolId = protocolId;
+    this.expected = expected;
+    this.found = found;
   }
 }
 

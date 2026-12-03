@@ -66,6 +66,8 @@ for await (const e of client.streamEvents(id)) all.push(e);
   A window wholly inside covered data streams normally.
 - **`addresses`** — keep only events from these contract addresses.
 - **`eventTopics`** — keep only these event `topic0`s (event types).
+- **`kind`** — `'log'` or `'entity'`: assert the stream's record kind and narrow
+  the yielded type (see [Logs and entity records](#logs-and-entity-records)).
 
 `addresses`/`eventTopics` are validated against the manifest's `trackedAddresses` /
 `trackedEventTopics` and **throw** if you ask for something the stream doesn't track
@@ -175,7 +177,17 @@ for await (const record of client.streamEvents(id)) {
 
 A stream carries **one kind**, never a mix — the client rejects a chunk that
 interleaves them. So in practice you know which you are getting from the stream id,
-and the check above is a type-level narrowing rather than a per-record branch. The
+and the check above is a type-level narrowing rather than a per-record branch.
+
+When you know which kind you want, pass **`kind`** instead of narrowing by hand:
+`streamEvents(id, { kind: "log" })` yields `CanonicalEvent`,
+`{ kind: "entity" }` yields `CanonicalEntity`. A record of the other kind in any
+fetched chunk, in the window or not, throws **`RecordKindError`** (carrying
+`protocolId`, `expected` and `found`), so pointing a consumer at the wrong stream
+fails loudly instead of yielding an empty history. The manifest does not declare
+a stream's kind, so this surfaces on the first chunk rather than up front.
+`kind: "entity"` with an address selector, `addresses` or `eventTopics` throws
+immediately: those are log fields, so no entity could ever match. The
 manifest's `protocolMetadata.source` tells you the provenance: absent or `"rpc"`
 means chain-derived and independently checkable; anything else means the records
 were mirrored from that source and are only as good as it is.
