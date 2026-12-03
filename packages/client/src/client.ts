@@ -62,6 +62,17 @@ export type StreamTarget = string | ProtocolSelector;
 
 const DEFAULT_CONCURRENCY = 4;
 
+// Thrown when a request names something the publication doesn't have: an unknown
+// stream key, an address no stream (or more than one) tracks, or a filter value
+// the stream doesn't track. Distinct from the verification errors, since the
+// fix is in the caller, not the publication.
+export class StreamRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StreamRequestError";
+  }
+}
+
 // The consumer's entry point. Holds a (source, optional cache) pair and offers
 // three layers: raw manifest, single chunk, and a merged streamEvents iterator
 // across sealed chunks + the hot head.
@@ -133,12 +144,15 @@ export class Client {
       protocolId = target;
     } else {
       if (opts.addresses !== undefined) {
-        throw new Error(
+        throw new StreamRequestError(
           "streamEvents: pass the address via the selector, not opts.addresses",
         );
       }
       protocolId = resolveOne(manifest, target);
       effectiveOpts = { ...opts, addresses: [target.address] };
+    }
+    if (!manifest.protocolIds().includes(protocolId)) {
+      throw new StreamRequestError(`the manifest has no stream "${protocolId}"`);
     }
     // The whole chunk list is checked, not just the chunks in the window: a gap
     // or overlap anywhere means the entry is not what a producer publishes.
@@ -241,12 +255,12 @@ function resolveOne(manifest: Manifest, selector: ProtocolSelector): string {
   });
   const on = selector.chainId ? ` on chain ${selector.chainId}` : "";
   if (matches.length === 0) {
-    throw new Error(
+    throw new StreamRequestError(
       `streamEvents: no stream tracks address ${selector.address}${on} in this manifest`,
     );
   }
   if (matches.length > 1) {
-    throw new Error(
+    throw new StreamRequestError(
       `streamEvents: address ${selector.address}${on} matches multiple streams ` +
         `(${matches.join(", ")}); pass a protocol id to disambiguate`,
     );
@@ -283,7 +297,7 @@ function buildSetFilter(
     const trackedSet = new Set(tracked.map((v) => v.toLowerCase()));
     const unknown = [...want].filter((v) => !trackedSet.has(v));
     if (unknown.length > 0) {
-      throw new Error(
+      throw new StreamRequestError(
         `stream "${protocolId}" does not track ${label}: ${unknown.join(", ")}. ` +
           `Tracked: ${tracked.join(", ")}`,
       );

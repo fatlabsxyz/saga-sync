@@ -7,13 +7,23 @@
 //
 //   UPDATE_CONFORMANCE=1 pnpm vitest run packages/client/src/conformance.test.ts
 //
-// A case lists the files a publisher serves, what to read, and the result: the
-// (blockNumber, logIndex) of every log, or the kind of error. Error kinds are
-// deliberately coarse, since each reader words its errors differently:
+// A case lists the files a publisher serves, then either reads a stream or lists
+// stream keys. The result is the (blockNumber, logIndex) of every log read, the
+// keys listed, or the kind of error. Error kinds are deliberately coarse, since
+// each reader words its errors differently:
 //
 //   - "signature": a pinned key, and no valid signature from it
 //   - "stream":    the manifest or the stream's entry is malformed
 //   - "chunk":     a chunk's content doesn't match its entry, or isn't canonical
+//   - "request":   the read names something the publication doesn't have: an
+//                  unknown stream, an address that no stream (or several) tracks,
+//                  or a filter value the stream doesn't track
+//
+// A read names its stream by key, or by an address that exactly one stream
+// tracks (optionally on one chain); the latter reads only that address's logs.
+// `addresses` and `eventTopics` keep only matching logs, case-insensitively.
+// A list returns every key, or with `prefix` the keys of that family: the prefix
+// itself and keys extending it by a "-" segment.
 //
 // Reads always cover whole chunks: the readers differ, by design, in how they
 // treat a range that a stream doesn't fully cover, or that splits a chunk.
@@ -33,12 +43,12 @@ import type { Store } from "@saga-sync/core";
 import "@saga-sync/core/secp256k1";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { Client } from "./client.js";
+import { Client, StreamRequestError } from "./client.js";
 import { CanonicalFormError, DigestMismatchError, StreamFormError } from "./verify.js";
 
 const FILE = fileURLToPath(new URL("../../../conformance/log-streams.json", import.meta.url));
 
-type ErrorKind = "signature" | "stream" | "chunk";
+type ErrorKind = "signature" | "stream" | "chunk" | "request";
 type Reader = "ts" | "rust";
 
 type Case = {
@@ -50,8 +60,16 @@ type Case = {
   compression?: "none";
   // Pinned keys; a valid signature by any one is enough.
   publicKeys?: string[];
-  read: { stream: string; fromBlock: string; toBlock: string };
-  expect: { logs: [string, string][] } | { error: ErrorKind };
+  read?: {
+    stream?: string;
+    byAddress?: { address: string; chainId?: string };
+    fromBlock: string;
+    toBlock: string;
+    addresses?: string[];
+    eventTopics?: string[];
+  };
+  list?: { prefix?: string };
+  expect: { logs: [string, string][] } | { keys: string[] } | { error: ErrorKind };
   // Readers that don't implement what the case needs yet, and why.
   unsupported?: Partial<Record<Reader, string>>;
 };
@@ -92,15 +110,15 @@ const jsonl = (logs: Log[]): string => logs.map((l) => JSON.stringify(l) + "\n")
 
 type ChunkSpec = { from: number; to: number; content: string; hot?: boolean; digest?: string };
 
-function chunkFile(c: ChunkSpec): string {
-  return `s-[${hex(c.from)},${hex(c.to)})${c.hot ? ".hot" : ""}.jsonl.gz`;
+function chunkFile(c: ChunkSpec, stream = "s"): string {
+  return `${stream}-[${hex(c.from)},${hex(c.to)})${c.hot ? ".hot" : ""}.jsonl.gz`;
 }
 
-function chunkEntry(c: ChunkSpec): Record<string, unknown> {
+function chunkEntry(c: ChunkSpec, stream = "s"): Record<string, unknown> {
   return {
     fromBlock: hex(c.from),
     toBlock: hex(c.to),
-    file: chunkFile(c),
+    file: chunkFile(c, stream),
     size: hex(gzipSync(Buffer.from(c.content)).length),
     digest: { type: "sha256", data: c.digest ?? sha256Hex(new TextEncoder().encode(c.content)) },
   };
@@ -125,7 +143,7 @@ function publication(spec: PublicationSpec): Record<string, { text: string } | {
     trackedAddresses: [ADDRESS],
     trackedEventTopics: [TOPIC],
     ...(spec.extraLogFields ? { extraLogFields: spec.extraLogFields } : {}),
-    chunks: sealed.map(chunkEntry),
+    chunks: sealed.map((c) => chunkEntry(c)),
     ...(hot ? { hotHead: chunkEntry(hot) } : {}),
   };
   spec.entry?.(entry);
@@ -142,6 +160,27 @@ function publication(spec: PublicationSpec): Record<string, { text: string } | {
 }
 
 const read = (from: number, to: number) => ({ stream: "s", fromBlock: hex(from), toBlock: hex(to) });
+
+// Several streams, each one sealed chunk over [0x10, 0x20).
+type StreamSpec = { chainId?: string; addresses: string[]; topics: string[]; logs: Log[] };
+function streams(specs: Record<string, StreamSpec>): Case["files"] {
+  const files: Case["files"] = {};
+  const entries: Record<string, unknown> = {};
+  for (const [id, spec] of Object.entries(specs).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const chunk = { from: 0x10, to: 0x20, content: jsonl(spec.logs) };
+    entries[id] = {
+      protocol: "conformance",
+      ...(spec.chainId ? { chainId: spec.chainId } : {}),
+      trackedAddresses: spec.addresses,
+      trackedEventTopics: spec.topics,
+      chunks: [chunkEntry(chunk, id)],
+    };
+    files[chunkFile(chunk, id)] = { jsonl: chunk.content };
+  }
+  const manifest = { version: 1, compression: "gzip", availableProtocols: entries };
+  files["index.json"] = { text: JSON.stringify(manifest, null, 2) + "\n" };
+  return files;
+}
 const logs = (...pairs: [number, number][]): { logs: [string, string][] } => ({
   logs: pairs.map(([b, i]) => [hex(b), hex(i)]),
 });
@@ -404,6 +443,88 @@ export function buildCases(): Case[] {
     });
   }
 
+  // Listing streams, and choosing what to read.
+  {
+    const empty = { addresses: [ADDRESS], topics: [TOPIC], logs: [] };
+    const files = streams({
+      "tornado-cash-1-eth-0.1": empty,
+      "tornado-cash-1-eth-1": empty,
+      "tornado-cash-10-eth-1": empty,
+      "railgun-1-smartwallet": empty,
+    });
+    const list = (name: string, description: string, prefix: string | undefined, keys: string[]) =>
+      add({
+        name: `list/${name}`,
+        description,
+        files,
+        list: prefix === undefined ? {} : { prefix },
+        expect: { keys },
+      });
+    list("all", "Every stream key, sorted.", undefined, [
+      "railgun-1-smartwallet",
+      "tornado-cash-1-eth-0.1",
+      "tornado-cash-1-eth-1",
+      "tornado-cash-10-eth-1",
+    ]);
+    list("family", "A prefix matches keys that extend it by a \"-\" segment, not any key it starts.", "tornado-cash-1", [
+      "tornado-cash-1-eth-0.1",
+      "tornado-cash-1-eth-1",
+    ]);
+    list("exact-key", "A prefix that is a whole key matches that key.", "railgun-1-smartwallet", ["railgun-1-smartwallet"]);
+    list("no-match", "A prefix that matches nothing lists nothing.", "privacy-pools", []);
+  }
+  {
+    const A = `0x${"a1".repeat(20)}`;
+    const B = `0x${"b1".repeat(20)}`;
+    const C = `0x${"c1".repeat(20)}`;
+    const SHARED = `0x${"d1".repeat(20)}`;
+    const T1 = TOPIC;
+    const T2 = `0x${"e2".repeat(32)}`;
+    const from = (address: string, topic: string, block: number): Log =>
+      log(block, 0, { contractAddress: address, eventTopic: topic, topics: [topic] });
+    const files = streams({
+      pool: {
+        chainId: "0x1",
+        addresses: [A, B],
+        topics: [T1, T2],
+        logs: [from(A, T1, 0x10), from(B, T1, 0x11), from(A, T2, 0x12), from(B, T2, 0x13)],
+      },
+      other: { chainId: "0x1", addresses: [C], topics: [T1], logs: [from(C, T1, 0x14)] },
+      "shared-mainnet": { chainId: "0x1", addresses: [SHARED], topics: [T1], logs: [from(SHARED, T1, 0x15)] },
+      "shared-sepolia": { chainId: "0xaa36a7", addresses: [SHARED], topics: [T1], logs: [from(SHARED, T1, 0x16)] },
+    });
+    const whole = { fromBlock: "0x10", toBlock: "0x20" };
+    const reads: [string, string, NonNullable<Case["read"]>, Case["expect"]][] = [
+      ["read/by-address", "Reads the stream that tracks the address, and only that address's logs.",
+        { byAddress: { address: A }, ...whole }, logs([0x10, 0], [0x12, 0])],
+      ["read/by-address-and-chain", "A chain picks between streams that track the same address.",
+        { byAddress: { address: SHARED, chainId: "0xaa36a7" }, ...whole }, logs([0x16, 0])],
+      ["read/by-address-any-case", "Addresses match whatever their case.",
+        { byAddress: { address: A.toUpperCase().replace("0X", "0x") }, ...whole }, logs([0x10, 0], [0x12, 0])],
+      ["read/filter-addresses", "Keeps only logs from the given addresses.",
+        { stream: "pool", addresses: [B], ...whole }, logs([0x11, 0], [0x13, 0])],
+      ["read/filter-event-topics", "Keeps only logs with the given event topics.",
+        { stream: "pool", eventTopics: [T2], ...whole }, logs([0x12, 0], [0x13, 0])],
+      ["read/filter-both", "Both filters apply together.",
+        { stream: "pool", addresses: [A], eventTopics: [T2], ...whole }, logs([0x12, 0])],
+      ["request/unknown-stream", "Reading a stream the manifest doesn't have is an error, not an empty read.",
+        { stream: "nope", ...whole }, { error: "request" }],
+      ["request/address-not-tracked", "No stream tracks the address.",
+        { byAddress: { address: `0x${"f1".repeat(20)}` }, ...whole }, { error: "request" }],
+      ["request/address-on-another-chain", "The stream that tracks the address is on another chain.",
+        { byAddress: { address: A, chainId: "0x5" }, ...whole }, { error: "request" }],
+      ["request/address-ambiguous", "Several streams track the address, so it doesn't name one.",
+        { byAddress: { address: SHARED }, ...whole }, { error: "request" }],
+      ["request/filter-untracked-address", "Filtering on an address the stream doesn't track is an error.",
+        { stream: "pool", addresses: [C], ...whole }, { error: "request" }],
+      ["request/filter-untracked-topic", "Filtering on an event topic the stream doesn't track is an error.",
+        { stream: "pool", eventTopics: [`0x${"99".repeat(32)}`], ...whole }, { error: "request" }],
+    ];
+    for (const [name, description, r, expected] of reads) {
+      add({ name, description, files, read: r, expect: expected });
+    }
+  }
+
   // Malformed streams.
   const twoChunks = (first: [number, number], second: [number, number], hot = false): Case["files"] =>
     publication({
@@ -582,17 +703,25 @@ class CaseStore implements Store {
 function errorKind(err: unknown): ErrorKind | "other" {
   if (err instanceof ManifestSignatureError) return "signature";
   if (err instanceof StreamFormError) return "stream";
+  if (err instanceof StreamRequestError) return "request";
   if (err instanceof DigestMismatchError || err instanceof CanonicalFormError) return "chunk";
   return "other";
 }
 
 async function runCase(c: Case): Promise<Case["expect"]> {
   const client = new Client({ source: new CaseStore(c), ...(c.publicKeys ? { publicKey: c.publicKeys } : {}) });
+  if (c.list) return { keys: await client.listProtocols(c.list.prefix) };
+  const r = c.read!;
+  const target = r.byAddress
+    ? { address: r.byAddress.address as `0x${string}`, ...(r.byAddress.chainId ? { chainId: r.byAddress.chainId as `0x${string}` } : {}) }
+    : r.stream!;
   const found: [string, string][] = [];
   try {
-    for await (const record of client.streamEvents(c.read.stream, {
-      fromBlock: BigInt(c.read.fromBlock),
-      toBlock: BigInt(c.read.toBlock),
+    for await (const record of client.streamEvents(target, {
+      fromBlock: BigInt(r.fromBlock),
+      toBlock: BigInt(r.toBlock),
+      ...(r.addresses ? { addresses: r.addresses as `0x${string}`[] } : {}),
+      ...(r.eventTopics ? { eventTopics: r.eventTopics as `0x${string}`[] } : {}),
     })) {
       found.push([record.blockNumber, (record as { logIndex: string }).logIndex]);
     }

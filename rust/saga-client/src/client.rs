@@ -4,6 +4,7 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+use alloy_primitives::{Address, B256};
 use futures::{StreamExt, future::join_all};
 use reqwest::Url;
 use tracing::{debug, warn};
@@ -144,6 +145,8 @@ impl SagaClient {
             range,
             refreshed: false,
             downloaded: VecDeque::new(),
+            addresses: None,
+            event_topics: None,
         })
     }
 
@@ -266,6 +269,10 @@ pub struct LogReader<'a> {
     refreshed: bool,
     /// The next chunks, starting with the one at the start of `range`.
     downloaded: VecDeque<Download>,
+    /// If set, only logs from these contracts are returned.
+    addresses: Option<Vec<Address>>,
+    /// If set, only logs with these event topics are returned.
+    event_topics: Option<Vec<B256>>,
 }
 
 struct Download {
@@ -275,12 +282,61 @@ struct Download {
 }
 
 impl LogReader<'_> {
+    /// Only returns logs emitted by these contracts.
+    ///
+    /// Each one must be among the stream's `trackedAddresses`, when it lists them, so that a wrong
+    /// address is an error rather than no logs. Every chunk in the range is still downloaded and
+    /// checked.
+    pub fn with_addresses(mut self, addresses: &[Address]) -> Result<Self, SagaError> {
+        self.check_tracked(addresses, &self.stream.tracked_addresses, "address")?;
+        self.addresses = Some(addresses.to_vec());
+        Ok(self)
+    }
+
+    /// Only returns logs whose event topic (`topics[0]`) is one of these.
+    ///
+    /// Each one must be among the stream's `trackedEventTopics`, when it lists them.
+    pub fn with_event_topics(mut self, topics: &[B256]) -> Result<Self, SagaError> {
+        self.check_tracked(topics, &self.stream.tracked_event_topics, "event topic")?;
+        self.event_topics = Some(topics.to_vec());
+        Ok(self)
+    }
+
+    fn check_tracked<T: PartialEq + std::fmt::Display>(
+        &self,
+        wanted: &[T],
+        tracked: &[T],
+        what: &str,
+    ) -> Result<(), SagaError> {
+        // A stream that doesn't list them can't be checked.
+        if tracked.is_empty() {
+            return Ok(());
+        }
+        match wanted.iter().find(|value| !tracked.contains(value)) {
+            Some(value) => Err(SagaError::NotTracked {
+                stream: self.stream.key.clone(),
+                what: format!("{what} {value}"),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    fn wanted(&self, log: &Log) -> bool {
+        self.addresses
+            .as_ref()
+            .is_none_or(|addresses| addresses.contains(&log.address))
+            && self
+                .event_topics
+                .as_ref()
+                .is_none_or(|topics| topics.contains(&log.topics[0]))
+    }
+
     /// The logs of the next chunk, in order, or `None` at the end of the range. The list is empty
-    /// if the chunk has no logs in the range.
+    /// if the chunk has no logs in the range, or none that the filters keep.
     ///
     /// If the hot head was replaced after the manifest was fetched, this fetches the manifest once
     /// more and continues from the same block. After an error, calling this again retries the same
-    /// chunk. Logs are never skipped or returned twice.
+    /// chunk. Apart from those the filters leave out, logs are never skipped or returned twice.
     pub async fn next_chunk(&mut self) -> Result<Option<Vec<Log>>, SagaError> {
         while !self.range.is_empty() {
             if self.downloaded.is_empty() {
@@ -304,8 +360,9 @@ impl LogReader<'_> {
                 )
             });
             match logs {
-                Ok(logs) => {
+                Ok(mut logs) => {
                     self.range.start = next.chunk.to_block;
+                    logs.retain(|log| self.wanted(log));
                     return Ok(Some(logs));
                 }
                 Err(e) => {

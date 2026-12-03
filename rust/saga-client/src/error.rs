@@ -26,6 +26,18 @@ pub enum SagaError {
     MissingStream(String),
     #[error("invalid stream {stream}: {reason}")]
     InvalidStream { stream: String, reason: String },
+    #[error("no stream tracks {address}{}", chain_id.map(|c| format!(" on chain {c}")).unwrap_or_default())]
+    NoStreamTracks {
+        address: alloy_primitives::Address,
+        chain_id: Option<u64>,
+    },
+    #[error("{address} is tracked by several streams ({}); pick one by key", streams.join(", "))]
+    AmbiguousAddress {
+        address: alloy_primitives::Address,
+        streams: Vec<String>,
+    },
+    #[error("stream {stream} does not track {what}")]
+    NotTracked { stream: String, what: String },
     #[error("stream {stream} does not cover blocks {from}..{to}")]
     NotCovered { stream: String, from: u64, to: u64 },
     #[error("stream {0} changed its source while it was being read")]

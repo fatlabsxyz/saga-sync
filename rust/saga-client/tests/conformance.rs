@@ -4,6 +4,7 @@
 
 use std::{collections::HashMap, io::Write, path::PathBuf, sync::Arc};
 
+use alloy_primitives::{Address, B256};
 use flate2::{Compression, write::GzEncoder};
 use saga_client::{SagaClient, SagaError};
 use serde::Deserialize;
@@ -25,7 +26,8 @@ struct Case {
     compression: Option<String>,
     #[serde(default)]
     public_keys: Vec<String>,
-    read: Read,
+    read: Option<Read>,
+    list: Option<List>,
     expect: Expect,
     #[serde(default)]
     unsupported: HashMap<String, String>,
@@ -41,15 +43,31 @@ enum Served {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Read {
-    stream: String,
+    stream: Option<String>,
+    by_address: Option<ByAddress>,
     from_block: String,
     to_block: String,
+    addresses: Option<Vec<Address>>,
+    event_topics: Option<Vec<B256>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ByAddress {
+    address: Address,
+    chain_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct List {
+    prefix: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Expect {
     Logs(Vec<(String, String)>),
+    Keys(Vec<String>),
     Error(String),
 }
 
@@ -125,6 +143,10 @@ fn kind(error: &SagaError) -> &'static str {
         SagaError::DigestMismatch(_) | SagaError::Gzip { .. } | SagaError::InvalidLog { .. } => {
             "chunk"
         }
+        SagaError::MissingStream(_)
+        | SagaError::NoStreamTracks { .. }
+        | SagaError::AmbiguousAddress { .. }
+        | SagaError::NotTracked { .. } => "request",
         other => panic!("unexpected error kind: {other}"),
     }
 }
@@ -153,10 +175,40 @@ async fn run(case: &Case) -> Expect {
         client = client.with_public_key(key).unwrap();
     }
 
-    let range = quantity(&case.read.from_block)..quantity(&case.read.to_block);
+    if let Some(list) = &case.list {
+        let manifest = match client.manifest().await {
+            Ok(manifest) => manifest,
+            Err(error) => return Expect::Error(kind(&error).to_string()),
+        };
+        let keys = match &list.prefix {
+            Some(prefix) => manifest.family(prefix),
+            None => manifest.keys(),
+        };
+        return Expect::Keys(keys.into_iter().map(String::from).collect());
+    }
+
+    let read = case.read.as_ref().unwrap();
+    let range = quantity(&read.from_block)..quantity(&read.to_block);
     let result: Result<Vec<(String, String)>, SagaError> = async {
-        let stream = client.manifest().await?.stream(&case.read.stream)?;
+        let manifest = client.manifest().await?;
+        let (stream, addresses) = match &read.by_address {
+            // Like the TS client, a read by address only returns that address's logs.
+            Some(by) => (
+                manifest.stream_tracking(by.address, by.chain_id.as_deref().map(quantity))?,
+                Some(vec![by.address]),
+            ),
+            None => (
+                manifest.stream(read.stream.as_ref().unwrap())?,
+                read.addresses.clone(),
+            ),
+        };
         let mut reader = client.read_logs(&stream, range)?;
+        if let Some(addresses) = &addresses {
+            reader = reader.with_addresses(addresses)?;
+        }
+        if let Some(topics) = &read.event_topics {
+            reader = reader.with_event_topics(topics)?;
+        }
         let mut logs = Vec::new();
         while let Some(chunk) = reader.next_chunk().await? {
             logs.extend(chunk.iter().map(|log| {

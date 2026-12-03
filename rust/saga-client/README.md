@@ -20,6 +20,35 @@ while let Some(logs) = reader.next_chunk().await? {
 # }
 ```
 
+## Finding streams
+
+```rust,no_run
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+# let client = saga_client::SagaClient::new("https://example.com/saga")?;
+let manifest = client.manifest().await?;
+
+// Every key, or a family: `tornado-cash-1` matches `tornado-cash-1-eth-0.1`, not `tornado-cash-10`.
+println!("{:?}", manifest.family("tornado-cash-1"));
+
+// The one stream that tracks a contract, on chain 1.
+let pool = "0x12d66f87a04a9e220743712ce6d9bb1b5616b8fc".parse()?;
+let stream = manifest.stream_tracking(pool, Some(1))?;
+
+// Only that contract's logs, and only one event.
+let deposit = "0xa945e51eec50ab98c161376f0db4cf2aeba3ec92755fe2fcd388bdbbb80ff196".parse()?;
+let range = stream.blocks().unwrap_or_default();
+let mut reader = client
+    .read_logs(&stream, range)?
+    .with_addresses(&[pool])?
+    .with_event_topics(&[deposit])?;
+# Ok(())
+# }
+```
+
+An address that no stream tracks, or that several do, is an error, and so is a filter value the
+stream doesn't track: asking for the wrong thing never looks like an empty stream. Filters apply
+after a chunk is checked, so every chunk in the range is still downloaded.
+
 ## What is checked
 
 - Every chunk matches the sha256 digest in the manifest. Its logs are strictly ordered, inside the

@@ -63,6 +63,16 @@ struct RawStream {
     hot_head: Option<RawChunk>,
 }
 
+/// What [`Manifest::stream_tracking`] needs from a stream, read without checking the rest.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawTracking {
+    #[serde(default, deserialize_with = "quantity::deserialize_option")]
+    chain_id: Option<u64>,
+    #[serde(default)]
+    tracked_addresses: Vec<Address>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawChunk {
@@ -92,6 +102,57 @@ impl Manifest {
                 streams: raw.available_protocols,
             }),
             Some(other) => Err(SagaError::UnsupportedCompression(other.to_string())),
+        }
+    }
+
+    /// The key of every stream, sorted.
+    #[must_use]
+    pub fn keys(&self) -> Vec<&str> {
+        let mut keys: Vec<&str> = self.streams.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    /// The keys of a family of streams, sorted: `prefix` itself and the keys that extend it by a
+    /// `-` segment. `tornado-cash-1` matches `tornado-cash-1-eth-0.1`, but not `tornado-cash-10`.
+    #[must_use]
+    pub fn family(&self, prefix: &str) -> Vec<&str> {
+        let mut keys = self.keys();
+        keys.retain(|key| {
+            key.strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+        });
+        keys
+    }
+
+    /// The one stream whose `trackedAddresses` include `address`, and whose chain is `chain_id`
+    /// if one is given. It's an error if no stream or several match.
+    ///
+    /// Only the stream's own logs from `address` are wanted, usually, so pass the address to
+    /// [`LogReader::with_addresses`](crate::LogReader::with_addresses) too.
+    pub fn stream_tracking(
+        &self,
+        address: Address,
+        chain_id: Option<u64>,
+    ) -> Result<Stream, SagaError> {
+        let matches: Vec<&str> = self
+            .keys()
+            .into_iter()
+            .filter(|key| {
+                // A stream whose metadata can't be read doesn't match.
+                RawTracking::deserialize(&self.streams[*key]).is_ok_and(|tracking| {
+                    tracking.tracked_addresses.contains(&address)
+                        && chain_id.is_none_or(|chain| tracking.chain_id == Some(chain))
+                })
+            })
+            .collect();
+        match matches.as_slice() {
+            [key] => self.stream(key),
+            [] => Err(SagaError::NoStreamTracks { address, chain_id }),
+            keys => Err(SagaError::AmbiguousAddress {
+                address,
+                streams: keys.iter().map(ToString::to_string).collect(),
+            }),
         }
     }
 
