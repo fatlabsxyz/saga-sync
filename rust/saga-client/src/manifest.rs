@@ -22,6 +22,8 @@ pub struct Stream {
     pub chain_id: Option<u64>,
     pub tracked_addresses: Vec<Address>,
     pub tracked_event_topics: Vec<B256>,
+    /// Whether every log of the stream carries its transaction hash (`extraLogFields`).
+    pub transaction_hashes: bool,
     /// The sealed chunks, then the hot head if there is one.
     chunks: Vec<Chunk>,
     has_hot_head: bool,
@@ -55,6 +57,8 @@ struct RawStream {
     tracked_addresses: Vec<Address>,
     #[serde(default)]
     tracked_event_topics: Vec<B256>,
+    #[serde(default)]
+    extra_log_fields: Vec<String>,
     chunks: Vec<RawChunk>,
     hot_head: Option<RawChunk>,
 }
@@ -104,6 +108,13 @@ impl Manifest {
         };
         let raw = RawStream::deserialize(value).map_err(|e| invalid(e.to_string()))?;
 
+        // `transactionHash` is the only optional log field.
+        let transaction_hashes = match raw.extra_log_fields.as_slice() {
+            [] => false,
+            [field] if field == "transactionHash" => true,
+            fields => return Err(invalid(format!("unsupported extraLogFields {fields:?}"))),
+        };
+
         let has_hot_head = raw.hot_head.is_some();
         let chunks = raw
             .chunks
@@ -128,6 +139,7 @@ impl Manifest {
             chain_id: raw.chain_id,
             tracked_addresses: raw.tracked_addresses,
             tracked_event_topics: raw.tracked_event_topics,
+            transaction_hashes,
             chunks,
             has_hot_head,
         })
@@ -172,6 +184,7 @@ impl Stream {
             && self.chain_id == other.chain_id
             && self.tracked_addresses == other.tracked_addresses
             && self.tracked_event_topics == other.tracked_event_topics
+            && self.transaction_hashes == other.transaction_hashes
     }
 }
 

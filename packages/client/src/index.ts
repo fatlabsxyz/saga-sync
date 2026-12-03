@@ -13,7 +13,14 @@ export type { Store } from "@saga-sync/core";
 
 // Read helpers and the errors a consumer handles.
 export { decodeAndVerify, fetchChunkFrom, ChunkNotFoundError } from "./fetch.js";
-export { verifyDigest, DigestMismatchError } from "./verify.js";
+export {
+  verifyDigest,
+  verifyStreamChunks,
+  parseCanonicalLines,
+  DigestMismatchError,
+  CanonicalFormError,
+  StreamFormError,
+} from "./verify.js";
 export type { ChunkExpectations } from "./verify.js";
 export { loadManifest } from "./manifest.js";
 export type { ChunkMeta, ManifestData, LoadManifestOptions } from "./manifest.js";

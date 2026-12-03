@@ -3,6 +3,7 @@
 
 use std::{
     collections::{HashMap, VecDeque},
+    fmt::Write as _,
     io::Write,
     sync::{Arc, Mutex},
     time::Duration,
@@ -135,18 +136,15 @@ struct TestChunk {
 /// A chunk with one log in each of `blocks`.
 fn chunk(file: &str, from: u64, to: u64, blocks: &[u64]) -> TestChunk {
     let topic = format!("0x{}", "11".repeat(32));
+    let address = format!("0x{}", "22".repeat(20));
     let mut content = String::new();
     for block in blocks {
-        let log = json!({
-            "contractAddress": format!("0x{}", "22".repeat(20)),
-            "eventTopic": topic,
-            "topics": [topic],
-            "data": "0x",
-            "blockNumber": format!("{block:#x}"),
-            "logIndex": "0x0",
-        });
-        content.push_str(&log.to_string());
-        content.push('\n');
+        // Canonical form: these fields, in this order (`json!` would sort them).
+        writeln!(
+            content,
+            r#"{{"contractAddress":"{address}","eventTopic":"{topic}","topics":["{topic}"],"data":"0x","blockNumber":"{block:#x}","logIndex":"0x0"}}"#
+        )
+        .unwrap();
     }
 
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());

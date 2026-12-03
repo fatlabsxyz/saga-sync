@@ -1,0 +1,548 @@
+// Reader conformance cases, shared with the Rust reader (rust/saga-client).
+//
+// This file generates `conformance/log-streams.json` at the repo root and runs
+// every case against the TS Client. The Rust reader runs the same file, so the
+// two readers have to agree on what a publication may contain. To change a case,
+// edit it here and run:
+//
+//   UPDATE_CONFORMANCE=1 pnpm vitest run packages/client/src/conformance.test.ts
+//
+// A case lists the files a publisher serves, what to read, and the result: the
+// (blockNumber, logIndex) of every log, or the kind of error. Error kinds are
+// deliberately coarse, since each reader words its errors differently:
+//
+//   - "signature": a pinned key, and no valid signature from it
+//   - "stream":    the manifest or the stream's entry is malformed
+//   - "chunk":     a chunk's content doesn't match its entry, or isn't canonical
+//
+// Reads always cover whole chunks: the readers differ, by design, in how they
+// treat a range that a stream doesn't fully cover, or that splits a chunk.
+
+import { describe, it, expect } from "vitest";
+import { readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
+import {
+  ManifestSignatureError,
+  encodeSignatureEnvelope,
+  publicKeyFromSecret,
+  sha256Hex,
+  signManifest,
+} from "@saga-sync/core";
+import type { Store } from "@saga-sync/core";
+import { Client } from "./client.js";
+import { CanonicalFormError, DigestMismatchError, StreamFormError } from "./verify.js";
+
+const FILE = fileURLToPath(new URL("../../../conformance/log-streams.json", import.meta.url));
+
+type ErrorKind = "signature" | "stream" | "chunk";
+type Reader = "ts" | "rust";
+
+type Case = {
+  name: string;
+  description: string;
+  // Files the publisher serves. `text` is served as is; `jsonl` is a chunk's
+  // uncompressed content, served gzip-compressed (unless `compression` is "none").
+  files: Record<string, { text: string } | { jsonl: string }>;
+  compression?: "none";
+  publicKey?: string;
+  read: { stream: string; fromBlock: string; toBlock: string };
+  expect: { logs: [string, string][] } | { error: ErrorKind };
+  // Readers that don't implement what the case needs yet, and why.
+  unsupported?: Partial<Record<Reader, string>>;
+};
+
+// --- building blocks ----------------------------------------------------------
+
+const ADDRESS = `0x${"a1".repeat(20)}`;
+const TOPIC = `0x${"b2".repeat(32)}`;
+const TOPIC_ARG = `0x${"c3".repeat(32)}`;
+const TX = `0x${"d4".repeat(32)}`;
+const SECRET = `0x${"01".repeat(32)}`;
+const OTHER_SECRET = `0x${"02".repeat(32)}`;
+const PUBLIC_KEY = publicKeyFromSecret(SECRET);
+
+const hex = (n: number): string => `0x${n.toString(16)}`;
+
+type Log = Record<string, unknown>;
+
+// A canonical log, as the producer writes it (SPEC §3.3).
+function log(block: number, index = 0, extra: Log = {}): Log {
+  return {
+    contractAddress: ADDRESS,
+    eventTopic: TOPIC,
+    topics: [TOPIC, TOPIC_ARG],
+    data: "0x1234",
+    blockNumber: hex(block),
+    logIndex: hex(index),
+    ...extra,
+  };
+}
+
+const jsonl = (logs: Log[]): string => logs.map((l) => JSON.stringify(l) + "\n").join("");
+
+type ChunkSpec = { from: number; to: number; content: string; hot?: boolean; digest?: string };
+
+function chunkFile(c: ChunkSpec): string {
+  return `s-[${hex(c.from)},${hex(c.to)})${c.hot ? ".hot" : ""}.jsonl.gz`;
+}
+
+function chunkEntry(c: ChunkSpec): Record<string, unknown> {
+  return {
+    fromBlock: hex(c.from),
+    toBlock: hex(c.to),
+    file: chunkFile(c),
+    size: hex(gzipSync(Buffer.from(c.content)).length),
+    digest: { type: "sha256", data: c.digest ?? sha256Hex(new TextEncoder().encode(c.content)) },
+  };
+}
+
+type PublicationSpec = {
+  chunks: ChunkSpec[];
+  extraLogFields?: string[];
+  // Changes the stream entry after it is built, for malformed manifests.
+  entry?: (entry: Record<string, unknown>) => void;
+  compression?: string;
+};
+
+// The manifest text and chunk files of a one-stream publication. The last chunk
+// with `hot` set becomes the hot head.
+function publication(spec: PublicationSpec): Record<string, { text: string } | { jsonl: string }> {
+  const sealed = spec.chunks.filter((c) => !c.hot);
+  const hot = spec.chunks.find((c) => c.hot);
+  const entry: Record<string, unknown> = {
+    protocol: "conformance",
+    chainId: "0x1",
+    trackedAddresses: [ADDRESS],
+    trackedEventTopics: [TOPIC],
+    ...(spec.extraLogFields ? { extraLogFields: spec.extraLogFields } : {}),
+    chunks: sealed.map(chunkEntry),
+    ...(hot ? { hotHead: chunkEntry(hot) } : {}),
+  };
+  spec.entry?.(entry);
+  const manifest = {
+    version: 1,
+    compression: spec.compression ?? "gzip",
+    availableProtocols: { s: entry },
+  };
+  const files: Record<string, { text: string } | { jsonl: string }> = {
+    "index.json": { text: JSON.stringify(manifest, null, 2) + "\n" },
+  };
+  for (const c of spec.chunks) files[chunkFile(c)] = { jsonl: c.content };
+  return files;
+}
+
+const read = (from: number, to: number) => ({ stream: "s", fromBlock: hex(from), toBlock: hex(to) });
+const logs = (...pairs: [number, number][]): { logs: [string, string][] } => ({
+  logs: pairs.map(([b, i]) => [hex(b), hex(i)]),
+});
+
+const manifestText = (files: Case["files"]): string => (files["index.json"] as { text: string }).text;
+const sign = (files: Case["files"], secret = SECRET): string =>
+  signManifest(new TextEncoder().encode(manifestText(files)), secret);
+const envelope = (entries: { alg: string; publicKey?: string; signature: string }[]): string =>
+  new TextDecoder().decode(encodeSignatureEnvelope(entries as never));
+
+// One valid chunk [0x10, 0x20) with three logs, used by the chunk-content cases.
+function oneChunk(content: string, extra: Partial<PublicationSpec> = {}): Case["files"] {
+  return publication({ chunks: [{ from: 0x10, to: 0x20, content }], ...extra });
+}
+
+// --- the cases -----------------------------------------------------------------
+
+function signed(): Case["files"] {
+  return publication({ chunks: [{ from: 0x10, to: 0x20, content: jsonl([log(0x10)]) }] });
+}
+
+export function buildCases(): Case[] {
+  const cases: Case[] = [];
+  const add = (c: Case): void => {
+    cases.push(c);
+  };
+
+  // Valid publications.
+  add({
+    name: "valid/sealed-chunks",
+    description: "Two sealed chunks, read in full.",
+    files: publication({
+      chunks: [
+        { from: 0x10, to: 0x20, content: jsonl([log(0x10), log(0x11, 0), log(0x11, 3)]) },
+        { from: 0x20, to: 0x30, content: jsonl([log(0x2f, 7)]) },
+      ],
+    }),
+    read: read(0x10, 0x30),
+    expect: logs([0x10, 0], [0x11, 0], [0x11, 3], [0x2f, 7]),
+  });
+  add({
+    name: "valid/hot-head",
+    description: "Sealed chunks followed by a hot head.",
+    files: publication({
+      chunks: [
+        { from: 0x10, to: 0x20, content: jsonl([log(0x10)]) },
+        { from: 0x20, to: 0x28, content: jsonl([log(0x27)]), hot: true },
+      ],
+    }),
+    read: read(0x10, 0x28),
+    expect: logs([0x10, 0], [0x27, 0]),
+  });
+  add({
+    name: "valid/only-hot-head",
+    description: "A stream with nothing sealed yet.",
+    files: publication({ chunks: [{ from: 0x10, to: 0x18, content: jsonl([log(0x10)]), hot: true }] }),
+    read: read(0x10, 0x18),
+    expect: logs([0x10, 0]),
+  });
+  add({
+    name: "valid/empty-chunk",
+    description: "A scanned range with no logs is a zero-byte chunk.",
+    files: publication({
+      chunks: [
+        { from: 0x10, to: 0x20, content: "" },
+        { from: 0x20, to: 0x30, content: jsonl([log(0x20)]) },
+      ],
+    }),
+    read: read(0x10, 0x30),
+    expect: logs([0x20, 0]),
+  });
+  add({
+    name: "valid/transaction-hash",
+    description: "A stream that declares transactionHash carries it on every log.",
+    files: oneChunk(jsonl([log(0x10, 0, { transactionHash: TX }), log(0x12, 1, { transactionHash: TX })]), {
+      extraLogFields: ["transactionHash"],
+    }),
+    read: read(0x10, 0x20),
+    expect: logs([0x10, 0], [0x12, 1]),
+  });
+  add({
+    name: "valid/one-topic-no-data",
+    description: "A log with only its event topic and empty data.",
+    files: oneChunk(jsonl([log(0x10, 0, { topics: [TOPIC], data: "0x" })])),
+    read: read(0x10, 0x20),
+    expect: logs([0x10, 0]),
+  });
+  add({
+    name: "valid/uncompressed",
+    description: 'A publication with `compression: "none"` serves plain JSONL.',
+    files: oneChunk(jsonl([log(0x10)]), { compression: "none" }),
+    compression: "none",
+    read: read(0x10, 0x20),
+    expect: logs([0x10, 0]),
+    unsupported: { ts: "the TS client only reads gzip chunks" },
+  });
+
+  // Signatures.
+  {
+    const files = signed();
+    files["index.json.sigs"] = {
+      text: envelope([{ alg: "ed25519", publicKey: PUBLIC_KEY, signature: sign(files) }]),
+    };
+    add({
+      name: "signature/envelope",
+      description: "A valid Ed25519 signature in index.json.sigs.",
+      files,
+      publicKey: PUBLIC_KEY,
+      read: read(0x10, 0x20),
+      expect: logs([0x10, 0]),
+    });
+  }
+  {
+    const files = signed();
+    files["index.json.sig"] = { text: sign(files) + "\n" };
+    add({
+      name: "signature/legacy-file",
+      description: "Only the bare-hex index.json.sig, as older publishers wrote.",
+      files,
+      publicKey: PUBLIC_KEY,
+      read: read(0x10, 0x20),
+      expect: logs([0x10, 0]),
+    });
+  }
+  {
+    const files = signed();
+    files["index.json.sigs"] = {
+      text: envelope([
+        { alg: "future-alg", signature: "0x1234" },
+        { alg: "ed25519", publicKey: PUBLIC_KEY, signature: sign(files) },
+      ]),
+    };
+    add({
+      name: "signature/skips-unknown-algorithms",
+      description: "Entries of algorithms a reader doesn't know are skipped (SPEC §9.1).",
+      files,
+      publicKey: PUBLIC_KEY,
+      read: read(0x10, 0x20),
+      expect: logs([0x10, 0]),
+    });
+  }
+  add({
+    name: "signature/missing",
+    description: "A pinned key makes the signature mandatory.",
+    files: signed(),
+    publicKey: PUBLIC_KEY,
+    read: read(0x10, 0x20),
+    expect: { error: "signature" },
+  });
+  {
+    const files = signed();
+    // The entry names the pinned key, but another key made the signature.
+    files["index.json.sigs"] = {
+      text: envelope([{ alg: "ed25519", publicKey: PUBLIC_KEY, signature: sign(files, OTHER_SECRET) }]),
+    };
+    add({
+      name: "signature/other-key",
+      description: "A signature from another key, whatever the entry claims.",
+      files,
+      publicKey: PUBLIC_KEY,
+      read: read(0x10, 0x20),
+      expect: { error: "signature" },
+    });
+  }
+  {
+    const files = signed();
+    files["index.json.sig"] = {
+      text: signManifest(new TextEncoder().encode(manifestText(files) + " "), SECRET) + "\n",
+    };
+    add({
+      name: "signature/other-bytes",
+      description: "A signature over different manifest bytes.",
+      files,
+      publicKey: PUBLIC_KEY,
+      read: read(0x10, 0x20),
+      expect: { error: "signature" },
+    });
+  }
+  {
+    const files = signed();
+    files["index.json.sigs"] = {
+      text: envelope([{ alg: "ed25519", publicKey: PUBLIC_KEY, signature: sign(files, OTHER_SECRET) }]),
+    };
+    files["index.json.sig"] = { text: sign(files) + "\n" };
+    add({
+      name: "signature/envelope-wins",
+      description: "When the envelope exists, it is the one checked, even if index.json.sig is valid.",
+      files,
+      publicKey: PUBLIC_KEY,
+      read: read(0x10, 0x20),
+      expect: { error: "signature" },
+    });
+  }
+
+  // Malformed streams.
+  const twoChunks = (first: [number, number], second: [number, number], hot = false): Case["files"] =>
+    publication({
+      chunks: [
+        { from: first[0], to: first[1], content: jsonl([log(first[0])]) },
+        { from: second[0], to: second[1], content: jsonl([log(second[1] - 1)]), hot },
+      ],
+    });
+  add({
+    name: "stream/gap",
+    description: "Sealed chunks must be contiguous.",
+    files: twoChunks([0x10, 0x20], [0x21, 0x30]),
+    read: read(0x10, 0x30),
+    expect: { error: "stream" },
+  });
+  add({
+    name: "stream/overlap",
+    description: "Sealed chunks must not overlap.",
+    files: twoChunks([0x10, 0x20], [0x18, 0x30]),
+    read: read(0x10, 0x30),
+    expect: { error: "stream" },
+  });
+  add({
+    name: "stream/hot-head-overlap",
+    description: "The hot head must start where the sealed chunks end, not inside them.",
+    files: twoChunks([0x10, 0x20], [0x18, 0x30], true),
+    read: read(0x10, 0x30),
+    expect: { error: "stream" },
+  });
+  add({
+    name: "stream/hot-head-gap",
+    description: "The hot head must start where the sealed chunks end, not after them.",
+    files: twoChunks([0x10, 0x20], [0x21, 0x30], true),
+    read: read(0x10, 0x30),
+    expect: { error: "stream" },
+  });
+  add({
+    name: "stream/inverted-chunk",
+    description: "A chunk can't end before it starts.",
+    files: oneChunk(jsonl([log(0x10)]), {
+      entry: (e) => {
+        const chunk = (e.chunks as Record<string, unknown>[])[0]!;
+        chunk.fromBlock = "0x30";
+      },
+    }),
+    read: read(0x10, 0x20),
+    expect: { error: "stream" },
+  });
+  add({
+    name: "stream/digest-type",
+    description: "sha256 is the only digest type.",
+    files: oneChunk(jsonl([log(0x10)]), {
+      entry: (e) => {
+        ((e.chunks as Record<string, unknown>[])[0]!.digest as Record<string, unknown>).type = "md5";
+      },
+    }),
+    read: read(0x10, 0x20),
+    expect: { error: "stream" },
+  });
+  add({
+    name: "stream/non-canonical-quantity",
+    description: "Block numbers in the manifest are minimal lowercase hex.",
+    files: oneChunk(jsonl([log(0x10)]), {
+      entry: (e) => {
+        (e.chunks as Record<string, unknown>[])[0]!.toBlock = "0x020";
+      },
+    }),
+    read: read(0x10, 0x20),
+    expect: { error: "stream" },
+  });
+  add({
+    name: "stream/unknown-compression",
+    description: "A reader can't decode a compression it doesn't know.",
+    files: oneChunk(jsonl([log(0x10)]), { compression: "zstd" }),
+    read: read(0x10, 0x20),
+    expect: { error: "stream" },
+  });
+  add({
+    name: "stream/unknown-extra-field",
+    description: "transactionHash is the only optional log field.",
+    files: oneChunk(jsonl([log(0x10)]), { extraLogFields: ["blockHash"] }),
+    read: read(0x10, 0x20),
+    expect: { error: "stream" },
+  });
+
+  // Chunks whose content is wrong or not canonical.
+  const badChunk = (name: string, description: string, content: string, extra: Partial<PublicationSpec> = {}) =>
+    add({
+      name: `chunk/${name}`,
+      description,
+      files: oneChunk(content, extra),
+      read: read(0x10, 0x20),
+      expect: { error: "chunk" },
+    });
+  add({
+    name: "chunk/digest-mismatch",
+    description: "The content doesn't match the digest in the manifest.",
+    files: publication({
+      chunks: [
+        { from: 0x10, to: 0x20, content: jsonl([log(0x10)]), digest: sha256Hex(new TextEncoder().encode("other")) },
+      ],
+    }),
+    read: read(0x10, 0x20),
+    expect: { error: "chunk" },
+  });
+  badChunk("out-of-order", "Logs are sorted by (blockNumber, logIndex).", jsonl([log(0x11), log(0x10)]));
+  badChunk("out-of-order-index", "Logs in one block are sorted by logIndex.", jsonl([log(0x10, 2), log(0x10, 1)]));
+  badChunk("duplicate", "No two logs share a (blockNumber, logIndex).", jsonl([log(0x10, 1), log(0x10, 1)]));
+  badChunk("before-range", "Every log is inside the chunk's range.", jsonl([log(0x0f)]));
+  badChunk("at-range-end", "A chunk's toBlock is exclusive.", jsonl([log(0x20)]));
+  badChunk("event-topic", "eventTopic equals topics[0].", jsonl([log(0x10, 0, { eventTopic: TOPIC_ARG })]));
+  badChunk("no-topics", "A log has at least its event topic.", jsonl([log(0x10, 0, { topics: [] })]));
+  badChunk(
+    "undeclared-transaction-hash",
+    "transactionHash appears only in streams that declare it.",
+    jsonl([log(0x10, 0, { transactionHash: TX })]),
+  );
+  badChunk(
+    "missing-transaction-hash",
+    "A stream that declares transactionHash carries it on every log.",
+    jsonl([log(0x10, 0, { transactionHash: TX }), log(0x11)]),
+    { extraLogFields: ["transactionHash"] },
+  );
+  badChunk("unknown-field", "A log has no other fields.", jsonl([log(0x10, 0, { removed: false })]));
+  {
+    const { blockNumber, logIndex, ...rest } = log(0x10);
+    badChunk(
+      "field-order",
+      "Fields are in canonical order.",
+      JSON.stringify({ blockNumber, logIndex, ...rest }) + "\n",
+    );
+  }
+  badChunk("uppercase-hex", "Hex values are lowercase.", jsonl([log(0x10, 0, { contractAddress: ADDRESS.toUpperCase().replace("0X", "0x") })]));
+  badChunk("padded-quantity", "Quantities have no leading zeros.", jsonl([log(0x10, 0, { logIndex: "0x00" })]));
+  badChunk("whitespace", "Lines are compact JSON.", JSON.stringify(log(0x10), null, 1).replace(/\n/g, "") + "\n");
+  badChunk("missing-newline", "Every line ends with a newline, including the last.", jsonl([log(0x10)]).trimEnd());
+  badChunk("blank-line", "There are no empty lines.", jsonl([log(0x10)]) + "\n" + jsonl([log(0x11)]));
+  badChunk("not-json", "Every line is a JSON object.", "not json\n");
+  badChunk(
+    "mixed-records",
+    "A stream carries logs or entity records, never both (SPEC §3.4).",
+    jsonl([log(0x10)]) +
+      JSON.stringify({ entity: "railgun-operation", blockNumber: "0x11", transactionIndex: "0x0", opIndex: "0x0" }) +
+      "\n",
+  );
+
+  return cases;
+}
+
+export function buildFile(): string {
+  return JSON.stringify({ version: 1, cases: buildCases() }, null, 2) + "\n";
+}
+
+// --- running the cases against the TS client -----------------------------------
+
+class CaseStore implements Store {
+  constructor(private readonly c: Case) {}
+  async get(key: string): Promise<Uint8Array | null> {
+    const file = this.c.files[key];
+    if (!file) return null;
+    if ("text" in file) return new TextEncoder().encode(file.text);
+    const bytes = Buffer.from(file.jsonl);
+    return this.c.compression === "none" ? bytes : gzipSync(bytes);
+  }
+  async put(): Promise<void> {
+    throw new Error("read-only");
+  }
+  async delete(): Promise<void> {
+    throw new Error("read-only");
+  }
+  async list(): Promise<string[]> {
+    return [];
+  }
+}
+
+function errorKind(err: unknown): ErrorKind | "other" {
+  if (err instanceof ManifestSignatureError) return "signature";
+  if (err instanceof StreamFormError) return "stream";
+  if (err instanceof DigestMismatchError || err instanceof CanonicalFormError) return "chunk";
+  return "other";
+}
+
+async function runCase(c: Case): Promise<Case["expect"]> {
+  const client = new Client({ source: new CaseStore(c), ...(c.publicKey ? { publicKey: c.publicKey } : {}) });
+  const found: [string, string][] = [];
+  try {
+    for await (const record of client.streamEvents(c.read.stream, {
+      fromBlock: BigInt(c.read.fromBlock),
+      toBlock: BigInt(c.read.toBlock),
+    })) {
+      found.push([record.blockNumber, (record as { logIndex: string }).logIndex]);
+    }
+  } catch (err) {
+    const kind = errorKind(err);
+    if (kind === "other") throw err;
+    return { error: kind };
+  }
+  return { logs: found };
+}
+
+describe("conformance", () => {
+  it("conformance/log-streams.json is up to date", () => {
+    const generated = buildFile();
+    if (process.env.UPDATE_CONFORMANCE) writeFileSync(FILE, generated);
+    expect(readFileSync(FILE, "utf8"), "run with UPDATE_CONFORMANCE=1 to regenerate").toBe(generated);
+  });
+
+  const cases = buildCases();
+  it("has unique case names", () => {
+    expect(new Set(cases.map((c) => c.name)).size).toBe(cases.length);
+  });
+
+  for (const c of cases) {
+    const skip = c.unsupported?.ts;
+    (skip ? it.skip : it)(`${c.name}${skip ? ` (unsupported: ${skip})` : ""}`, async () => {
+      expect(await runCase(c)).toEqual(c.expect);
+    });
+  }
+});

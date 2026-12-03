@@ -218,15 +218,19 @@ The client library is a thin layer responsible for downloading, validating, and 
 
 1. **Fetch the manifest** from the known base URL.
 2. **Diff against local state.** Compare locally stored chunks (by digest) against the manifest's chunk list. Determine which chunks need to be downloaded.
-3. **Download missing sealed chunks.** These are immutable and can be cached indefinitely.
-4. **Download (or re-download) the hot head.** The hot head may have changed since the last sync. Always re-fetch it.
-5. **Validate each downloaded chunk:**
+3. **Check the stream's chunk list** before downloading: every chunk has a valid range and a `sha256` digest, and the sealed chunks and the hot head follow one another with no gap or overlap (§3.1). Reject the stream otherwise.
+4. **Download missing sealed chunks.** These are immutable and can be cached indefinitely.
+5. **Download (or re-download) the hot head.** The hot head may have changed since the last sync. Always re-fetch it.
+6. **Validate each downloaded chunk:**
    - Decompress if needed.
    - Compute SHA-256 digest over the uncompressed content.
    - Compare against the manifest's `digest` field. Reject on mismatch.
    - Verify event ordering within the chunk: strictly ascending by `(blockNumber, logIndex)`.
    - Verify every event's `blockNumber` falls within the chunk's `[fromBlock, toBlock)` range from the manifest.
-6. **Hand validated event data to the application** for protocol-specific state reconstruction.
+   - Verify every line is in canonical form (§3.3): exactly the record's canonical bytes, with the stream's declared `extraLogFields` and nothing else, and a newline after every line.
+7. **Hand validated event data to the application** for protocol-specific state reconstruction.
+
+The repository's `conformance/log-streams.json` lists publications a reader must accept or reject; both reference readers run it.
 
 ### 5.2 What the Client Does NOT Do
 

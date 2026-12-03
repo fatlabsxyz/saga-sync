@@ -22,8 +22,9 @@ while let Some(logs) = reader.next_chunk().await? {
 
 ## What is checked
 
-- Every chunk matches the sha256 digest in the manifest. Its logs are strictly ordered and inside the
-  chunk's block range.
+- Every chunk matches the sha256 digest in the manifest. Its logs are strictly ordered, inside the
+  chunk's block range, and in canonical form, byte for byte. `transactionHash` is present exactly
+  when the stream declares it in `extraLogFields`.
 - A stream's chunks have no gaps or overlaps. A range the stream does not fully cover is an error,
   never a partial result.
 - With `SagaClient::with_public_key`, the manifest must carry a valid Ed25519 signature from that
@@ -40,8 +41,8 @@ small ranges doesn't download the same chunk each time. Nothing is written to di
 
 Entity streams (saga-sync spec §3.4) and secp256k1 signatures are not supported yet.
 
-`transactionHash` is read when a record has it, but isn't checked against the stream's
-`extraLogFields` yet.
+The TS client runs the same conformance cases (`conformance/log-streams.json` at the repository
+root), so the two readers accept and reject the same publications.
 
 ## License
 

@@ -1,0 +1,968 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "valid/sealed-chunks",
+      "description": "Two sealed chunks, read in full.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x90\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x9b2e47a96ff728e3bd2e64fcdf49428be5ed166a6ae80d18572e17b417896d25\"\n          }\n        },\n        {\n          \"fromBlock\": \"0x20\",\n          \"toBlock\": \"0x30\",\n          \"file\": \"s-[0x20,0x30).jsonl.gz\",\n          \"size\": \"0x80\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x8cbe6ae610c470d23e1ef1819d919252ade3f1449ea343b26f83aac970cfdc3c\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x11\",\"logIndex\":\"0x0\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x11\",\"logIndex\":\"0x3\"}\n"
+        },
+        "s-[0x20,0x30).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x2f\",\"logIndex\":\"0x7\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x30"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ],
+          [
+            "0x11",
+            "0x0"
+          ],
+          [
+            "0x11",
+            "0x3"
+          ],
+          [
+            "0x2f",
+            "0x7"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "valid/hot-head",
+      "description": "Sealed chunks followed by a hot head.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ],\n      \"hotHead\": {\n        \"fromBlock\": \"0x20\",\n        \"toBlock\": \"0x28\",\n        \"file\": \"s-[0x20,0x28).hot.jsonl.gz\",\n        \"size\": \"0x80\",\n        \"digest\": {\n          \"type\": \"sha256\",\n          \"data\": \"0xfae2a9480868c11267fc80a084378d0834ee3352a9777fd36927190d9258725a\"\n        }\n      }\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "s-[0x20,0x28).hot.jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x27\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x28"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ],
+          [
+            "0x27",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "valid/only-hot-head",
+      "description": "A stream with nothing sealed yet.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [],\n      \"hotHead\": {\n        \"fromBlock\": \"0x10\",\n        \"toBlock\": \"0x18\",\n        \"file\": \"s-[0x10,0x18).hot.jsonl.gz\",\n        \"size\": \"0x7f\",\n        \"digest\": {\n          \"type\": \"sha256\",\n          \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n        }\n      }\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x18).hot.jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x18"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "valid/empty-chunk",
+      "description": "A scanned range with no logs is a zero-byte chunk.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x14\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"\n          }\n        },\n        {\n          \"fromBlock\": \"0x20\",\n          \"toBlock\": \"0x30\",\n          \"file\": \"s-[0x20,0x30).jsonl.gz\",\n          \"size\": \"0x80\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x20ed264d56c350859c5cc470f70b5372c974a12cea20fcd05dfa8649637ce1d6\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": ""
+        },
+        "s-[0x20,0x30).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x20\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x30"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x20",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "valid/transaction-hash",
+      "description": "A stream that declares transactionHash carries it on every log.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"extraLogFields\": [\n        \"transactionHash\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0xa2\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x29bdc4ac50a04dcff7130e2e7a22bd3c1a8441197c7736c9eeb7d9a9e9354239\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\",\"transactionHash\":\"0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x12\",\"logIndex\":\"0x1\",\"transactionHash\":\"0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ],
+          [
+            "0x12",
+            "0x1"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "valid/one-topic-no-data",
+      "description": "A log with only its event topic and empty data.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x76\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xa35b22ff9ec35ca0beac5890b840126b694c7bfb9d41eb44543c371bfd055422\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"],\"data\":\"0x\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "valid/uncompressed",
+      "description": "A publication with `compression: \"none\"` serves plain JSONL.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"none\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "compression": "none",
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      },
+      "unsupported": {
+        "ts": "the TS client only reads gzip chunks"
+      }
+    },
+    {
+      "name": "signature/envelope",
+      "description": "A valid Ed25519 signature in index.json.sigs.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sigs": {
+          "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\"\n    }\n  ]\n}\n"
+        }
+      },
+      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "signature/legacy-file",
+      "description": "Only the bare-hex index.json.sig, as older publishers wrote.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sig": {
+          "text": "0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\n"
+        }
+      },
+      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "signature/skips-unknown-algorithms",
+      "description": "Entries of algorithms a reader doesn't know are skipped (SPEC §9.1).",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sigs": {
+          "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"future-alg\",\n      \"signature\": \"0x1234\"\n    },\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\"\n    }\n  ]\n}\n"
+        }
+      },
+      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "signature/missing",
+      "description": "A pinned key makes the signature mandatory.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "signature/other-key",
+      "description": "A signature from another key, whatever the entry claims.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sigs": {
+          "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0xb7fbb34f1ebdf4fc4b773396b63912d2d2ab5e150a4536634fc39a7b0c25a5a2949c955fff1b8488e0edecc526f569f6ac3d163da0c7deeb986b1a2b7036e204\"\n    }\n  ]\n}\n"
+        }
+      },
+      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "signature/other-bytes",
+      "description": "A signature over different manifest bytes.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sig": {
+          "text": "0x1b9f7a15e17aefdf7959684789c24e83f2fc1d20fe3444ca33280afb157a965d538e5e4bac9b4c634136ca00e719d64ac00ff726ff90d82da2d2b373f40f110d\n"
+        }
+      },
+      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "signature/envelope-wins",
+      "description": "When the envelope exists, it is the one checked, even if index.json.sig is valid.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sigs": {
+          "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0xb7fbb34f1ebdf4fc4b773396b63912d2d2ab5e150a4536634fc39a7b0c25a5a2949c955fff1b8488e0edecc526f569f6ac3d163da0c7deeb986b1a2b7036e204\"\n    }\n  ]\n}\n"
+        },
+        "index.json.sig": {
+          "text": "0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\n"
+        }
+      },
+      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "stream/gap",
+      "description": "Sealed chunks must be contiguous.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        },\n        {\n          \"fromBlock\": \"0x21\",\n          \"toBlock\": \"0x30\",\n          \"file\": \"s-[0x21,0x30).jsonl.gz\",\n          \"size\": \"0x80\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xa46763127e34698fc99700d0f665fc9ef496ff92b48b13d8b2a1ff57c72a67f3\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "s-[0x21,0x30).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x2f\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x30"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "stream/overlap",
+      "description": "Sealed chunks must not overlap.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        },\n        {\n          \"fromBlock\": \"0x18\",\n          \"toBlock\": \"0x30\",\n          \"file\": \"s-[0x18,0x30).jsonl.gz\",\n          \"size\": \"0x80\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xa46763127e34698fc99700d0f665fc9ef496ff92b48b13d8b2a1ff57c72a67f3\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "s-[0x18,0x30).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x2f\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x30"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "stream/hot-head-overlap",
+      "description": "The hot head must start where the sealed chunks end, not inside them.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ],\n      \"hotHead\": {\n        \"fromBlock\": \"0x18\",\n        \"toBlock\": \"0x30\",\n        \"file\": \"s-[0x18,0x30).hot.jsonl.gz\",\n        \"size\": \"0x80\",\n        \"digest\": {\n          \"type\": \"sha256\",\n          \"data\": \"0xa46763127e34698fc99700d0f665fc9ef496ff92b48b13d8b2a1ff57c72a67f3\"\n        }\n      }\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "s-[0x18,0x30).hot.jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x2f\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x30"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "stream/hot-head-gap",
+      "description": "The hot head must start where the sealed chunks end, not after them.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ],\n      \"hotHead\": {\n        \"fromBlock\": \"0x21\",\n        \"toBlock\": \"0x30\",\n        \"file\": \"s-[0x21,0x30).hot.jsonl.gz\",\n        \"size\": \"0x80\",\n        \"digest\": {\n          \"type\": \"sha256\",\n          \"data\": \"0xa46763127e34698fc99700d0f665fc9ef496ff92b48b13d8b2a1ff57c72a67f3\"\n        }\n      }\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "s-[0x21,0x30).hot.jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x2f\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x30"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "stream/inverted-chunk",
+      "description": "A chunk can't end before it starts.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x30\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "stream/digest-type",
+      "description": "sha256 is the only digest type.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"md5\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "stream/non-canonical-quantity",
+      "description": "Block numbers in the manifest are minimal lowercase hex.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x020\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "stream/unknown-compression",
+      "description": "A reader can't decode a compression it doesn't know.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"zstd\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "stream/unknown-extra-field",
+      "description": "transactionHash is the only optional log field.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"extraLogFields\": [\n        \"blockHash\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "stream"
+      }
+    },
+    {
+      "name": "chunk/digest-mismatch",
+      "description": "The content doesn't match the digest in the manifest.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xd9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/out-of-order",
+      "description": "Logs are sorted by (blockNumber, logIndex).",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x89\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xa2bf5d8f1b5b8c0fa57ca0af7155d0839bd9f3ad8d211edd229e6ea099a62b6d\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x11\",\"logIndex\":\"0x0\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/out-of-order-index",
+      "description": "Logs in one block are sorted by logIndex.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x89\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xa1b6de48df3f6387f8f661e9d86b1d6914d962e83b513e50215ea24d75477a48\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x2\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x1\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/duplicate",
+      "description": "No two logs share a (blockNumber, logIndex).",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x85\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xed375d5722acebb173a5b658537f1ff3dedcd278ce7f91738184fc4321a84e8d\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x1\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x1\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/before-range",
+      "description": "Every log is inside the chunk's range.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x722af18ad7c0fc4258262e109e89311f809c64231f71eb83b54c467ab4b716e9\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0xf\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/at-range-end",
+      "description": "A chunk's toBlock is exclusive.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x80\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x20ed264d56c350859c5cc470f70b5372c974a12cea20fcd05dfa8649637ce1d6\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x20\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/event-topic",
+      "description": "eventTopic equals topics[0].",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x81\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x42379dca6dab710073e9738e0b36593d0410a8d717eeb4a5fe44fe16fe83d445\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/no-topics",
+      "description": "A log has at least its event topic.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x76\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xc82ef0ef2a45da085a78e28684fa46df21f71714f23076fb9d291a74ca484705\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/undeclared-transaction-hash",
+      "description": "transactionHash appears only in streams that declare it.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x94\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xf423e2855548155b9873a8d0087e96868b7f86448a508425bffedfc9712102a2\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\",\"transactionHash\":\"0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/missing-transaction-hash",
+      "description": "A stream that declares transactionHash carries it on every log.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"extraLogFields\": [\n        \"transactionHash\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0xa0\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x602c1e5f862d92a28c4ace48a89ae6c145029cf117993bfc9466588afc76c241\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\",\"transactionHash\":\"0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x11\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/unknown-field",
+      "description": "A log has no other fields.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x8d\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x4b8e43975f2a0820597828a685f317e81ff52c00cabe993f2a6f2c7aba48268c\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\",\"removed\":false}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/field-order",
+      "description": "Fields are in canonical order.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7e\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x2df0cfbff905d2790fcce2ae2e4e184eeb0f0424c3b3333c4c9597d980cc926b\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\",\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/uppercase-hex",
+      "description": "Hex values are lowercase.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xd03c55279278641c3dd82b7618340f0bf0d9b7e01a622229f85b4c1e7ad0dfcd\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xA1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/padded-quantity",
+      "description": "Quantities have no leading zeros.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x80\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x328c5e4258806279ce637660205caa79356060e41e903109dfb41f7207d8df39\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x00\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/whitespace",
+      "description": "Lines are compact JSON.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x85\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb02993b2bb799485f84abe5b750c0e8f2498f454cd19f605e05f6ab39fec89a4\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{ \"contractAddress\": \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\", \"eventTopic\": \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\", \"topics\": [  \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",  \"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\" ], \"data\": \"0x1234\", \"blockNumber\": \"0x10\", \"logIndex\": \"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/missing-newline",
+      "description": "Every line ends with a newline, including the last.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7e\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xae7a06c8767ca7245d0bb084b94c4b49bb7763fe21cb3f2c96bbd4ecf2529cf0\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/blank-line",
+      "description": "There are no empty lines.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x8a\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xa8035050301a17985bb9dad70d1a71c08dbaf8d4b6ba386fb54da1493f705f25\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x11\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/not-json",
+      "description": "Every line is a JSON object.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x1d\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x3c48773b404d850071dff4006d4ef0d7302d1343aefc58fbc84d730753de8831\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "not json\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/mixed-records",
+      "description": "A stream carries logs or entity records, never both (SPEC §3.4).",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0xac\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xddfa6762bda7d36c750bf30bb126ace8bfa1705c2b9abcca1aeb64082139f2fa\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x11\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    }
+  ]
+}

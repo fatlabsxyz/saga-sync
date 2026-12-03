@@ -293,9 +293,14 @@ impl LogReader<'_> {
                 });
             };
 
-            let logs = next
-                .content
-                .and_then(|content| parse_logs(&next.chunk, &content, &self.range));
+            let logs = next.content.and_then(|content| {
+                parse_logs(
+                    &next.chunk,
+                    &content,
+                    &self.range,
+                    self.stream.transaction_hashes,
+                )
+            });
             match logs {
                 Ok(logs) => {
                     self.range.start = next.chunk.to_block;

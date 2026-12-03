@@ -1,7 +1,7 @@
 import type { CanonicalRecord } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
 import type { ChunkMeta } from "@saga-sync/core";
-import { verifyDigest, verifyChunkEvents } from "./verify.js";
+import { verifyDigest, verifyChunkEvents, parseCanonicalLines } from "./verify.js";
 import type { ChunkExpectations } from "./verify.js";
 
 // Thrown when a chunk file referenced by the manifest is absent from the
@@ -42,12 +42,7 @@ export async function decodeAndVerify(
   // bytes to verify rather than letting gunzip throw.
   const uncompressed = compressed.length === 0 ? new Uint8Array(0) : await gunzip(compressed);
   verifyDigest(meta, uncompressed);
-  if (uncompressed.length === 0) return [];
-  const events = utf8
-    .decode(uncompressed)
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => JSON.parse(line) as CanonicalRecord);
+  const events = parseCanonicalLines(meta, utf8.decode(uncompressed));
   verifyChunkEvents(meta, events, expect);
   return events;
 }

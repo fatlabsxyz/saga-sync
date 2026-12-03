@@ -1,11 +1,12 @@
 import type { CanonicalEvent, CanonicalRecord } from "@saga-sync/core";
-import { isEntityRecord } from "@saga-sync/core";
+import { isEntityRecord, EXTRA_LOG_FIELDS } from "@saga-sync/core";
 import type { Hex } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
 import type { ChunkMeta } from "@saga-sync/core";
 import { Manifest } from "@saga-sync/core";
 import { decodeAndVerify, fetchChunkFrom, ChunkNotFoundError } from "./fetch.js";
 import type { ChunkExpectations } from "./verify.js";
+import { StreamFormError, verifyStreamChunks } from "./verify.js";
 import { loadManifest, selectSealedChunks, selectHotHead } from "./manifest.js";
 
 export type ClientOptions = {
@@ -139,6 +140,16 @@ export class Client {
       protocolId = resolveOne(manifest, target);
       effectiveOpts = { ...opts, addresses: [target.address] };
     }
+    // The whole chunk list is checked, not just the chunks in the window: a gap
+    // or overlap anywhere means the entry is not what a producer publishes.
+    verifyStreamChunks(protocolId, manifest.sealedChunks(protocolId), manifest.hotHead(protocolId));
+    const extraLogFields = manifest.extraLogFields(protocolId) ?? [];
+    const unknownFields = extraLogFields.filter((f) => !EXTRA_LOG_FIELDS.includes(f));
+    if (unknownFields.length > 0) {
+      throw new StreamFormError(
+        `stream "${protocolId}" declares unknown log field(s): ${unknownFields.join(", ")}`,
+      );
+    }
     const sealed = selectSealedChunks(manifest.sealedChunks(protocolId), effectiveOpts);
     const hot = selectHotHead(manifest.hotHead(protocolId), effectiveOpts);
     const keepAddress = buildSetFilter(
@@ -156,9 +167,7 @@ export class Client {
       (e) => e.eventTopic,
     );
     const keep = (e: CanonicalRecord): boolean => keepAddress(e) && keepTopic(e);
-    const expect: ChunkExpectations = {
-      extraLogFields: manifest.extraLogFields(protocolId) ?? [],
-    };
+    const expect: ChunkExpectations = { extraLogFields };
 
     for await (const events of this.fetchSealedOrdered(sealed, expect)) {
       for (const event of events) if (keep(event)) yield event;
