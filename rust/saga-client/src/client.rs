@@ -4,7 +4,6 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use ed25519_dalek::VerifyingKey;
 use futures::{StreamExt, future::join_all};
 use reqwest::Url;
 use tracing::{debug, warn};
@@ -15,7 +14,7 @@ use crate::{
     cache::ChunkCache,
     chunk::{decode, parse_logs},
     error::is_missing,
-    signature,
+    signature::{self, PublicKey},
 };
 
 const MANIFEST: &str = "index.json";
@@ -35,7 +34,8 @@ const MAX_MANIFEST_TIMEOUT: Duration = Duration::from_secs(15);
 pub struct SagaClient {
     http: reqwest::Client,
     base_url: Url,
-    public_key: Option<VerifyingKey>,
+    /// A manifest must be signed by one of these, unless there are none.
+    public_keys: Vec<PublicKey>,
     timeout: Duration,
     max_chunk_size: usize,
     concurrency: usize,
@@ -56,7 +56,7 @@ impl SagaClient {
         Ok(Self {
             http: reqwest::Client::new(),
             base_url: url,
-            public_key: None,
+            public_keys: Vec::new(),
             timeout: DEFAULT_TIMEOUT,
             max_chunk_size: DEFAULT_MAX_CHUNK_SIZE,
             concurrency: DEFAULT_CONCURRENCY,
@@ -71,12 +71,14 @@ impl SagaClient {
         self
     }
 
-    /// Requires manifests to be signed by this hex-encoded Ed25519 key.
+    /// Requires manifests to be signed by this hex-encoded key: Ed25519 (32 bytes) or secp256k1
+    /// (33 or 65 bytes). Call it again to pin more keys; a signature by any one of them is enough,
+    /// so the manifest is only as safe as the weakest key pinned.
     ///
     /// Get the key from someone you trust. The one published next to a signature proves nothing.
     pub fn with_public_key(mut self, public_key: &str) -> Result<Self, SagaError> {
-        self.public_key =
-            Some(signature::parse_public_key(public_key).ok_or(SagaError::InvalidPublicKey)?);
+        self.public_keys
+            .push(PublicKey::parse(public_key).ok_or(SagaError::InvalidPublicKey)?);
         Ok(self)
     }
 
@@ -115,15 +117,15 @@ impl SagaClient {
     /// Fetches the manifest, and checks its signature if a key is set. Call this for every sync:
     /// publishers update the manifest regularly.
     pub async fn manifest(&self) -> Result<Manifest, SagaError> {
-        let Some(key) = &self.public_key else {
+        if self.public_keys.is_empty() {
             return Manifest::parse(&self.fetch_manifest().await?);
-        };
+        }
 
-        match self.signed_manifest(key).await {
+        match self.signed_manifest().await {
             // The manifest and its signature aren't replaced together, so this may be one of each.
             Err(SagaError::InvalidSignature) => {
                 debug!("The saga-sync manifest doesn't match its signature, fetching both again");
-                self.signed_manifest(key).await
+                self.signed_manifest().await
             }
             result => result,
         }
@@ -145,13 +147,13 @@ impl SagaClient {
         })
     }
 
-    async fn signed_manifest(&self, key: &VerifyingKey) -> Result<Manifest, SagaError> {
+    async fn signed_manifest(&self) -> Result<Manifest, SagaError> {
         let manifest = self.fetch_manifest().await?;
 
         let valid = match self.fetch_optional(SIGNATURES).await? {
-            Some(envelope) => signature::verify_envelope(key, &manifest, &envelope),
+            Some(envelope) => signature::verify_envelope(&self.public_keys, &manifest, &envelope),
             None => match self.fetch_optional(SIGNATURE).await? {
-                Some(bare) => signature::verify_bare(key, &manifest, &bare),
+                Some(bare) => signature::verify_bare(&self.public_keys, &manifest, &bare),
                 None => return Err(SagaError::MissingSignature),
             },
         };

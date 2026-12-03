@@ -356,7 +356,7 @@ The manifest is the trust root: clients rely on it to discover chunks and their 
 ### 9.1 Scheme (implemented)
 
 - **Detached signatures.** Computed over the exact `index.json` bytes. Signing the manifest transitively authenticates every chunk, since each chunk's digest is in the manifest; there are no per-chunk signatures.
-- **Algorithms.** **Ed25519** (raw 32-byte keys) is the baseline: isomorphic across Node and browsers, and consistent with the SHA-256 digests used elsewhere. **secp256k1** (ECDSA) is also defined, for consumers whose key material is Ethereum-shaped — 33-byte compressed public keys (65-byte uncompressed accepted on verify) and 64-byte compact `r‖s` signatures. Because ECDSA signs a digest rather than a message, a secp256k1 signature is over **`sha256(index.json bytes)`**; Ed25519 signs the bytes directly.
+- **Algorithms.** **Ed25519** (raw 32-byte keys) is the baseline: isomorphic across Node and browsers, and consistent with the SHA-256 digests used elsewhere. **secp256k1** (ECDSA) is also defined, for consumers whose key material is Ethereum-shaped — 33-byte compressed public keys (65-byte uncompressed accepted on verify) and 64-byte compact `r‖s` signatures. Because ECDSA signs a digest rather than a message, a secp256k1 signature is over **`sha256(sha256(index.json bytes))`** — SHA-256 applied twice, as the reference producer has always signed (its signing library hashed the single digest again); Ed25519 signs the bytes directly. Signatures are low-S.
 - **Two published objects.**
   - **`index.json.sigs`** — the signature envelope, and the form new implementations should write and prefer to read:
     ```json

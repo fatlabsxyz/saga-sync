@@ -6,7 +6,7 @@ use reqwest::StatusCode;
 pub enum SagaError {
     #[error("invalid saga-sync URL: {0}")]
     InvalidUrl(String),
-    #[error("invalid Ed25519 public key")]
+    #[error("invalid public key: expected a 32-byte Ed25519 or a 33- or 65-byte secp256k1 key")]
     InvalidPublicKey,
     #[error("HTTP error: {0}")]
     Http(#[from] reqwest::Error),
@@ -16,7 +16,7 @@ pub enum SagaError {
     TooLarge { file: String, limit: usize },
     #[error("the manifest is not signed")]
     MissingSignature,
-    #[error("the manifest has no valid signature from the configured key")]
+    #[error("the manifest has no valid signature from any configured key")]
     InvalidSignature,
     #[error("invalid manifest: {0}")]
     InvalidManifest(#[source] serde_json::Error),

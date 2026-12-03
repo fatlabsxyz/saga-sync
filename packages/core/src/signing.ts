@@ -91,9 +91,15 @@ registerSignatureAlgorithm(ED25519);
 
 // ECDSA over secp256k1 signs a 32-byte digest, not a message. Both the producer
 // and the consumer must pre-hash identically, so the rule lives here rather than
-// in the algorithm module: sha256, the same digest the chunks use.
+// in the algorithm module: sha256(sha256(bytes)) (SPEC §9.1).
+//
+// Why twice: this used to return sha256(bytes) and hand it to @noble/curves 2.x,
+// whose sign/verify hash their input again by default. Published signatures
+// therefore cover the double hash, and the spec now says so. The algorithm
+// module passes `prehash: false`, so both hashes are explicit here and a library
+// default cannot change what a signature covers.
 export function prehashForEcdsa(bytes: Uint8Array): Uint8Array {
-  return sha256(bytes);
+  return sha256(sha256(bytes));
 }
 
 // Infer the algorithm from a pinned public key's length. Throws when no

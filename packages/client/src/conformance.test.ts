@@ -30,6 +30,9 @@ import {
   signManifest,
 } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
+import "@saga-sync/core/secp256k1";
+import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { Client } from "./client.js";
 import { CanonicalFormError, DigestMismatchError, StreamFormError } from "./verify.js";
 
@@ -45,7 +48,8 @@ type Case = {
   // uncompressed content, served gzip-compressed (unless `compression` is "none").
   files: Record<string, { text: string } | { jsonl: string }>;
   compression?: "none";
-  publicKey?: string;
+  // Pinned keys; a valid signature by any one is enough.
+  publicKeys?: string[];
   read: { stream: string; fromBlock: string; toBlock: string };
   expect: { logs: [string, string][] } | { error: ErrorKind };
   // Readers that don't implement what the case needs yet, and why.
@@ -61,6 +65,11 @@ const TX = `0x${"d4".repeat(32)}`;
 const SECRET = `0x${"01".repeat(32)}`;
 const OTHER_SECRET = `0x${"02".repeat(32)}`;
 const PUBLIC_KEY = publicKeyFromSecret(SECRET);
+const SECP_SECRET = `0x${"03".repeat(32)}`;
+const SECP_PUBLIC_KEY = publicKeyFromSecret(SECP_SECRET, "secp256k1");
+const SECP_UNCOMPRESSED_KEY = `0x${Buffer.from(
+  secp256k1.getPublicKey(Buffer.from(SECP_SECRET.slice(2), "hex"), false),
+).toString("hex")}`;
 
 const hex = (n: number): string => `0x${n.toString(16)}`;
 
@@ -240,7 +249,7 @@ export function buildCases(): Case[] {
       name: "signature/envelope",
       description: "A valid Ed25519 signature in index.json.sigs.",
       files,
-      publicKey: PUBLIC_KEY,
+      publicKeys: [PUBLIC_KEY],
       read: read(0x10, 0x20),
       expect: logs([0x10, 0]),
     });
@@ -252,7 +261,7 @@ export function buildCases(): Case[] {
       name: "signature/legacy-file",
       description: "Only the bare-hex index.json.sig, as older publishers wrote.",
       files,
-      publicKey: PUBLIC_KEY,
+      publicKeys: [PUBLIC_KEY],
       read: read(0x10, 0x20),
       expect: logs([0x10, 0]),
     });
@@ -269,7 +278,7 @@ export function buildCases(): Case[] {
       name: "signature/skips-unknown-algorithms",
       description: "Entries of algorithms a reader doesn't know are skipped (SPEC §9.1).",
       files,
-      publicKey: PUBLIC_KEY,
+      publicKeys: [PUBLIC_KEY],
       read: read(0x10, 0x20),
       expect: logs([0x10, 0]),
     });
@@ -278,7 +287,7 @@ export function buildCases(): Case[] {
     name: "signature/missing",
     description: "A pinned key makes the signature mandatory.",
     files: signed(),
-    publicKey: PUBLIC_KEY,
+    publicKeys: [PUBLIC_KEY],
     read: read(0x10, 0x20),
     expect: { error: "signature" },
   });
@@ -292,7 +301,7 @@ export function buildCases(): Case[] {
       name: "signature/other-key",
       description: "A signature from another key, whatever the entry claims.",
       files,
-      publicKey: PUBLIC_KEY,
+      publicKeys: [PUBLIC_KEY],
       read: read(0x10, 0x20),
       expect: { error: "signature" },
     });
@@ -306,7 +315,7 @@ export function buildCases(): Case[] {
       name: "signature/other-bytes",
       description: "A signature over different manifest bytes.",
       files,
-      publicKey: PUBLIC_KEY,
+      publicKeys: [PUBLIC_KEY],
       read: read(0x10, 0x20),
       expect: { error: "signature" },
     });
@@ -321,7 +330,75 @@ export function buildCases(): Case[] {
       name: "signature/envelope-wins",
       description: "When the envelope exists, it is the one checked, even if index.json.sig is valid.",
       files,
-      publicKey: PUBLIC_KEY,
+      publicKeys: [PUBLIC_KEY],
+      read: read(0x10, 0x20),
+      expect: { error: "signature" },
+    });
+  }
+
+  // secp256k1 (SPEC §9.1): ECDSA over sha256(sha256(manifest)), and several pinned keys.
+  const withBothAlgorithms = (): Case["files"] => {
+    const files = signed();
+    const bytes = new TextEncoder().encode(manifestText(files));
+    files["index.json.sigs"] = {
+      text: envelope([
+        { alg: "ed25519", publicKey: PUBLIC_KEY, signature: sign(files) },
+        { alg: "secp256k1", publicKey: SECP_PUBLIC_KEY, signature: signManifest(bytes, SECP_SECRET, "secp256k1") },
+      ]),
+    };
+    return files;
+  };
+  add({
+    name: "signature/secp256k1",
+    description: "A secp256k1 key verifies its own entry in the envelope.",
+    files: withBothAlgorithms(),
+    publicKeys: [SECP_PUBLIC_KEY],
+    read: read(0x10, 0x20),
+    expect: logs([0x10, 0]),
+  });
+  add({
+    name: "signature/secp256k1-uncompressed-key",
+    description: "A secp256k1 key may be pinned in its 65-byte uncompressed form.",
+    files: withBothAlgorithms(),
+    publicKeys: [SECP_UNCOMPRESSED_KEY],
+    read: read(0x10, 0x20),
+    expect: logs([0x10, 0]),
+  });
+  add({
+    name: "signature/any-pinned-key",
+    description: "With several keys pinned, a valid signature by any one is enough.",
+    files: withBothAlgorithms(),
+    publicKeys: [publicKeyFromSecret(OTHER_SECRET), SECP_PUBLIC_KEY],
+    read: read(0x10, 0x20),
+    expect: logs([0x10, 0]),
+  });
+  {
+    const files = signed();
+    const bytes = new TextEncoder().encode(manifestText(files));
+    // ECDSA over a single SHA-256 is not the scheme.
+    const single = secp256k1.sign(sha256(bytes), Buffer.from(SECP_SECRET.slice(2), "hex"), { prehash: false });
+    files["index.json.sigs"] = {
+      text: envelope([
+        { alg: "secp256k1", publicKey: SECP_PUBLIC_KEY, signature: `0x${Buffer.from(single).toString("hex")}` },
+      ]),
+    };
+    add({
+      name: "signature/secp256k1-single-hash",
+      description: "A secp256k1 signature over sha256(manifest) instead of sha256(sha256(manifest)).",
+      files,
+      publicKeys: [SECP_PUBLIC_KEY],
+      read: read(0x10, 0x20),
+      expect: { error: "signature" },
+    });
+  }
+  {
+    const files = signed();
+    files["index.json.sig"] = { text: sign(files) + "\n" };
+    add({
+      name: "signature/secp256k1-legacy-file",
+      description: "index.json.sig only holds an Ed25519 signature, so it can't satisfy a secp256k1 key.",
+      files,
+      publicKeys: [SECP_PUBLIC_KEY],
       read: read(0x10, 0x20),
       expect: { error: "signature" },
     });
@@ -510,7 +587,7 @@ function errorKind(err: unknown): ErrorKind | "other" {
 }
 
 async function runCase(c: Case): Promise<Case["expect"]> {
-  const client = new Client({ source: new CaseStore(c), ...(c.publicKey ? { publicKey: c.publicKey } : {}) });
+  const client = new Client({ source: new CaseStore(c), ...(c.publicKeys ? { publicKey: c.publicKeys } : {}) });
   const found: [string, string][] = [];
   try {
     for await (const record of client.streamEvents(c.read.stream, {

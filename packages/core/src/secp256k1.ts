@@ -22,17 +22,19 @@ import { registerSignatureAlgorithm } from "./signing.js";
 // - Signatures are the 64-byte compact (r‖s) form. No recovery byte: consumers
 //   pin a public key, not an address, so recovery is never needed.
 //
-// ECDSA signs a 32-byte digest rather than a message; the sha256 pre-hash rule
-// lives in signing.ts (`prehashForEcdsa`) so the producer and consumer cannot
-// disagree about it.
+// ECDSA signs a 32-byte digest rather than a message; the pre-hash rule,
+// sha256(sha256(bytes)), lives in signing.ts (`prehashForEcdsa`) so the producer
+// and consumer cannot disagree about it. `prehash: false` stops @noble from
+// hashing the digest a third time (its default is to hash its input).
 
 export const secp256k1Algorithm: SignatureAlgorithmImpl = {
   name: "secp256k1",
   publicKeyLengths: [33, 65],
   randomSecretKey: () => secp256k1.utils.randomSecretKey(),
   getPublicKey: (secret) => secp256k1.getPublicKey(secret, true),
-  sign: (digest, secret) => secp256k1.sign(digest, secret),
-  verify: (signature, digest, publicKey) => secp256k1.verify(signature, digest, publicKey),
+  sign: (digest, secret) => secp256k1.sign(digest, secret, { prehash: false }),
+  verify: (signature, digest, publicKey) =>
+    secp256k1.verify(signature, digest, publicKey, { prehash: false }),
 };
 
 registerSignatureAlgorithm(secp256k1Algorithm);

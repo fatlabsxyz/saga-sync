@@ -27,8 +27,11 @@ while let Some(logs) = reader.next_chunk().await? {
   when the stream declares it in `extraLogFields`.
 - A stream's chunks have no gaps or overlaps. A range the stream does not fully cover is an error,
   never a partial result.
-- With `SagaClient::with_public_key`, the manifest must carry a valid Ed25519 signature from that
-  key. It is checked before the manifest is parsed. Without a key, the host is trusted.
+- With `SagaClient::with_public_key`, the manifest must carry a valid signature from that key. Keys
+  are Ed25519 (32 bytes) or secp256k1 (33 or 65 bytes); secp256k1 signatures cover
+  `sha256(sha256(index.json))`. Call it again to pin more keys: a signature by any one of them is
+  enough, so pin only keys you trust. The signature is checked before the manifest is parsed.
+  Without a key, the host is trusted.
 - Responses and decompressed chunks are limited in size, and each request has a timeout.
 
 These checks show that the data is what the publisher released, not that the publisher left nothing
@@ -39,7 +42,7 @@ A reader downloads up to four chunks at once (`SagaClient::with_concurrency`), b
 order. Verified chunks are kept in a small in-memory cache, keyed by digest, so reading a stream in several
 small ranges doesn't download the same chunk each time. Nothing is written to disk.
 
-Entity streams (saga-sync spec §3.4) and secp256k1 signatures are not supported yet.
+Entity streams (saga-sync spec §3.4) are not supported yet.
 
 The TS client runs the same conformance cases (`conformance/log-streams.json` at the repository
 root), so the two readers accept and reject the same publications.

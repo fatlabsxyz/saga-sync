@@ -23,7 +23,8 @@ struct Case {
     name: String,
     files: HashMap<String, Served>,
     compression: Option<String>,
-    public_key: Option<String>,
+    #[serde(default)]
+    public_keys: Vec<String>,
     read: Read,
     expect: Expect,
     #[serde(default)]
@@ -148,7 +149,7 @@ async fn run(case: &Case) -> Expect {
     let mut client = SagaClient::new(&url)
         .unwrap()
         .with_http_client(reqwest::Client::builder().no_proxy().build().unwrap());
-    if let Some(key) = &case.public_key {
+    for key in &case.public_keys {
         client = client.with_public_key(key).unwrap();
     }
 

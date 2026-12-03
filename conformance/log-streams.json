@@ -223,7 +223,9 @@
           "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\"\n    }\n  ]\n}\n"
         }
       },
-      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "publicKeys": [
+        "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
       "read": {
         "stream": "s",
         "fromBlock": "0x10",
@@ -252,7 +254,9 @@
           "text": "0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\n"
         }
       },
-      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "publicKeys": [
+        "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
       "read": {
         "stream": "s",
         "fromBlock": "0x10",
@@ -281,7 +285,9 @@
           "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"future-alg\",\n      \"signature\": \"0x1234\"\n    },\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\"\n    }\n  ]\n}\n"
         }
       },
-      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "publicKeys": [
+        "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
       "read": {
         "stream": "s",
         "fromBlock": "0x10",
@@ -307,7 +313,9 @@
           "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
         }
       },
-      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "publicKeys": [
+        "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
       "read": {
         "stream": "s",
         "fromBlock": "0x10",
@@ -331,7 +339,9 @@
           "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0xb7fbb34f1ebdf4fc4b773396b63912d2d2ab5e150a4536634fc39a7b0c25a5a2949c955fff1b8488e0edecc526f569f6ac3d163da0c7deeb986b1a2b7036e204\"\n    }\n  ]\n}\n"
         }
       },
-      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "publicKeys": [
+        "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
       "read": {
         "stream": "s",
         "fromBlock": "0x10",
@@ -355,7 +365,9 @@
           "text": "0x1b9f7a15e17aefdf7959684789c24e83f2fc1d20fe3444ca33280afb157a965d538e5e4bac9b4c634136ca00e719d64ac00ff726ff90d82da2d2b373f40f110d\n"
         }
       },
-      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "publicKeys": [
+        "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
       "read": {
         "stream": "s",
         "fromBlock": "0x10",
@@ -382,7 +394,155 @@
           "text": "0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\n"
         }
       },
-      "publicKey": "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "publicKeys": [
+        "0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"
+      ],
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "signature/secp256k1",
+      "description": "A secp256k1 key verifies its own entry in the envelope.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sigs": {
+          "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\"\n    },\n    {\n      \"alg\": \"secp256k1\",\n      \"publicKey\": \"0x02531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337\",\n      \"signature\": \"0xea14b27f0b1d2f6a735977968befba978acbc33e64ae2b7d6305af1c3896e3000748e9f0c82599e2cdd446f2d43e8688e093e9fa77fe4d7f5e86406314d7e4ad\"\n    }\n  ]\n}\n"
+        }
+      },
+      "publicKeys": [
+        "0x02531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "signature/secp256k1-uncompressed-key",
+      "description": "A secp256k1 key may be pinned in its 65-byte uncompressed form.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sigs": {
+          "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\"\n    },\n    {\n      \"alg\": \"secp256k1\",\n      \"publicKey\": \"0x02531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337\",\n      \"signature\": \"0xea14b27f0b1d2f6a735977968befba978acbc33e64ae2b7d6305af1c3896e3000748e9f0c82599e2cdd446f2d43e8688e093e9fa77fe4d7f5e86406314d7e4ad\"\n    }\n  ]\n}\n"
+        }
+      },
+      "publicKeys": [
+        "0x04531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe3379e92c265e71e481ba82a84675a47ac705a200fcd524e92d93b0e7386f26a5458"
+      ],
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "signature/any-pinned-key",
+      "description": "With several keys pinned, a valid signature by any one is enough.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sigs": {
+          "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"ed25519\",\n      \"publicKey\": \"0x8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c\",\n      \"signature\": \"0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\"\n    },\n    {\n      \"alg\": \"secp256k1\",\n      \"publicKey\": \"0x02531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337\",\n      \"signature\": \"0xea14b27f0b1d2f6a735977968befba978acbc33e64ae2b7d6305af1c3896e3000748e9f0c82599e2cdd446f2d43e8688e093e9fa77fe4d7f5e86406314d7e4ad\"\n    }\n  ]\n}\n"
+        }
+      },
+      "publicKeys": [
+        "0x8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+        "0x02531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "signature/secp256k1-single-hash",
+      "description": "A secp256k1 signature over sha256(manifest) instead of sha256(sha256(manifest)).",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sigs": {
+          "text": "{\n  \"version\": 1,\n  \"signatures\": [\n    {\n      \"alg\": \"secp256k1\",\n      \"publicKey\": \"0x02531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337\",\n      \"signature\": \"0xcc4eedab07f71d6477df4c758875d9d8caea00dfaed7a5febd89458e2aad72fc2325277a0adafc48ebee459044386b162cbaa78a1ed9ea2abe28aeea93611892\"\n    }\n  ]\n}\n"
+        }
+      },
+      "publicKeys": [
+        "0x02531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "error": "signature"
+      }
+    },
+    {
+      "name": "signature/secp256k1-legacy-file",
+      "description": "index.json.sig only holds an Ed25519 signature, so it can't satisfy a secp256k1 key.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x7f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
+        },
+        "index.json.sig": {
+          "text": "0x520e7f40f195d2b2840625390563794d2b448b0f94859b1b4f8f3fde528d05cf807e7607a01a001d7e103a548f70b8e224c6a2733aba92868655b5541a8bd30b\n"
+        }
+      },
+      "publicKeys": [
+        "0x02531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337"
+      ],
       "read": {
         "stream": "s",
         "fromBlock": "0x10",
