@@ -114,7 +114,9 @@ Everything the client serves is verified — **cache hits included**:
   `(blockNumber, transactionIndex, opIndex)`), every one of those quantities a
   minimal lower-case `0x`-hex string, with the in-block ones (`logIndex`,
   `transactionIndex`, `opIndex`) within `Number.MAX_SAFE_INTEGER`, and no chunk
-  mixing the two kinds; violations throw `CanonicalFormError`. Given the stream's expectations (which
+  mixing the two kinds. Every log's byte strings are checked too: a 20-byte
+  `contractAddress`, 1 to 4 32-byte `topics`, whole-byte `data`, all lower-case
+  `0x`-hex, and `eventTopic === topics[0]`. Violations throw `CanonicalFormError`. Given the stream's expectations (which
   `streamEvents` always passes), it also checks every log carries exactly the
   base six fields plus the stream's declared `extraLogFields`, in order — so a
   `/v2` stream's `transactionHash` is guaranteed present and well-formed.

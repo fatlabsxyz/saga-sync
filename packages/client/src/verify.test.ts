@@ -60,10 +60,12 @@ describe("verifyDigest", () => {
 });
 
 describe("verifyChunkEvents", () => {
+  const ADDR = `0x${"ab".repeat(20)}` as Hex;
+  const TOPIC = `0x${"de".repeat(32)}` as Hex;
   const ev = (block: number, logIndex = 0): CanonicalEvent => ({
-    contractAddress: "0xabc",
-    eventTopic: "0xdef",
-    topics: ["0xdef"],
+    contractAddress: ADDR,
+    eventTopic: TOPIC,
+    topics: [TOPIC],
     data: "0x",
     blockNumber: `0x${block.toString(16)}`,
     logIndex: `0x${logIndex.toString(16)}`,
@@ -197,6 +199,73 @@ describe("verifyChunkEvents", () => {
     expect(() =>
       verifyChunkEvents(rangeMeta(0x10, 0x20), [ev(0x12, 3), ev(0x12, 3)]),
     ).toThrow(CanonicalFormError);
+  });
+
+  describe("log byte fields (SPEC §3.3 rules 1-2)", () => {
+    const meta = rangeMeta(0x0, 0x20);
+    const OTHER = `0x${"cd".repeat(32)}` as Hex;
+    const with_ = (patch: Record<string, unknown>) => ({ ...ev(0x10), ...patch }) as never;
+    // Assert the type AND the reason: a plain Error with the same text must fail.
+    const rejects = (log: never, reason: RegExp) => {
+      let thrown: unknown;
+      try {
+        verifyChunkEvents(meta, [log]);
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBeInstanceOf(CanonicalFormError);
+      expect((thrown as Error).message).toMatch(reason);
+    };
+
+    it("passes a well-formed log with indexed args and data", () => {
+      const log = with_({ topics: [TOPIC, OTHER, OTHER, OTHER], data: "0x00ff" });
+      expect(() => verifyChunkEvents(meta, [log])).not.toThrow();
+    });
+
+    it("throws when eventTopic differs from topics[0]", () => {
+      rejects(with_({ eventTopic: OTHER }), /eventTopic .* does not equal topics\[0\]/);
+    });
+
+    it.each([
+      ["upper-case", `0x${"AB".repeat(20)}`],
+      ["short", "0xabc"],
+      ["unprefixed", "ab".repeat(20)],
+    ])("throws on a %s contractAddress", (_, value) => {
+      rejects(with_({ contractAddress: value }), /contractAddress .* is not a lower-case 20-byte/);
+    });
+
+    it.each([
+      ["no topics", []],
+      ["five topics", [TOPIC, OTHER, OTHER, OTHER, OTHER]],
+      ["a non-array", TOPIC],
+    ])("throws on %s", (_, topics) => {
+      rejects(with_({ topics }), /topics must be an array of 1 to 4/);
+    });
+
+    it.each([
+      ["an upper-case", `0x${"DE".repeat(32)}`],
+      ["a short", "0xdef"],
+    ])("throws on %s topic", (_, t) => {
+      rejects(with_({ eventTopic: TOPIC, topics: [TOPIC, t] }), /topic .* is not a lower-case 32-byte/);
+    });
+
+    it("throws on an upper-case topics[0] even when eventTopic matches it", () => {
+      const up = `0x${"DE".repeat(32)}`;
+      rejects(with_({ eventTopic: up, topics: [up] }), /topic .* is not a lower-case 32-byte/);
+    });
+
+    it.each([
+      ["an odd number of hex digits", "0xabc"],
+      ["upper-case", "0xAB"],
+      ["no prefix", "ab"],
+    ])("throws on data with %s", (_, data) => {
+      rejects(with_({ data }), /data is not lower-case 0x-hex/);
+    });
+
+    it("does not apply log checks to entity records", () => {
+      const op = { entity: "railgun-operation", blockNumber: "0x10", transactionIndex: "0x0", opIndex: "0x0" };
+      expect(() => verifyChunkEvents(meta, [op as never])).not.toThrow();
+    });
   });
 
   describe("quantities", () => {
