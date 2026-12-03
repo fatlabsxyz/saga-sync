@@ -1,6 +1,6 @@
 import type { CanonicalEntity, CanonicalEvent, CanonicalRecord } from "@saga-sync/core";
 import { isEntityRecord } from "@saga-sync/core";
-import type { Hex } from "@saga-sync/core";
+import type { Hex, ExtraLogField } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
 import type { ChunkMeta } from "@saga-sync/core";
 import { Manifest } from "@saga-sync/core";
@@ -65,7 +65,19 @@ export type StreamOptions = {
   // manifest does not declare a stream's kind, so this surfaces on the first
   // chunk, not up front. Omit to accept either kind (CanonicalRecord).
   kind?: RecordKind;
+  // Optional log fields the caller needs on every record, e.g.
+  // ["transactionHash"]. Checked against the stream's declared
+  // `extraLogFields` before any chunk is fetched: an undeclared one throws
+  // MissingLogFieldsError (typically the wrong publication — the root instead
+  // of /v2). A declared field is already enforced on every record by chunk
+  // verification, so this up-front check is the whole guarantee. Together with
+  // kind 'log' the yielded type marks the fields as present; without it the
+  // runtime check still applies. Cannot be combined with kind 'entity'.
+  requireLogFields?: readonly ExtraLogField[];
 };
+
+// A log carrying the required extra fields `F` (see StreamOptions.requireLogFields).
+export type LogWith<F extends ExtraLogField> = CanonicalEvent & Required<Pick<CanonicalEvent, F>>;
 
 // The two record kinds of SPEC §3.4.
 export type RecordKind = "log" | "entity";
@@ -185,6 +197,10 @@ export class Client {
   //
   // `opts.kind` narrows the yielded type and asserts the stream's record kind;
   // see StreamOptions.kind.
+  streamEvents<F extends ExtraLogField>(
+    target: StreamTarget,
+    opts: StreamOptions & { kind: "log"; requireLogFields: readonly F[] },
+  ): AsyncGenerator<LogWith<F>, void, void>;
   streamEvents(
     target: StreamTarget,
     opts: StreamOptions & { kind: "log" },
@@ -205,11 +221,14 @@ export class Client {
     // ever yield nothing, so asking for both is a contradiction, not a filter.
     if (
       opts.kind === "entity" &&
-      (typeof target !== "string" || opts.addresses !== undefined || opts.eventTopics !== undefined)
+      (typeof target !== "string" ||
+        opts.addresses !== undefined ||
+        opts.eventTopics !== undefined ||
+        opts.requireLogFields !== undefined)
     ) {
       throw new Error(
         "streamEvents: kind 'entity' cannot be combined with an address selector, " +
-          "addresses or eventTopics (entity records have no address or topic)",
+          "addresses, eventTopics or requireLogFields (those are log fields)",
       );
     }
     const manifest = await this.fetchManifest();
@@ -227,6 +246,11 @@ export class Client {
       effectiveOpts = { ...opts, addresses: [target.address] };
     }
 
+    // A required log field the stream does not declare can never appear: the
+    // chunk check enforces exactly the declared set. Fail before any fetch.
+    const declared = manifest.extraLogFields(protocolId) ?? [];
+    const missing = (opts.requireLogFields ?? []).filter((f) => !declared.includes(f));
+    if (missing.length > 0) throw new MissingLogFieldsError(protocolId, missing, declared);
     // Refuse to stream a window that straddles a hole (interior or sealed→hot
     // seam): silently skipping the range would drop its events (SPEC §3.5).
     const { fromBlock, toBlock } = effectiveOpts;
@@ -273,9 +297,7 @@ export class Client {
         throw new RecordKindError(protocolId, kind, entity ? e.entity : "log");
       }
     };
-    const expect: ChunkExpectations = {
-      extraLogFields: manifest.extraLogFields(protocolId) ?? [],
-    };
+    const expect: ChunkExpectations = { extraLogFields: declared };
 
     for await (const events of this.fetchSealedOrdered(sealed, expect)) {
       for (const event of events) {
@@ -440,6 +462,26 @@ export class RecordKindError extends Error {
     this.protocolId = protocolId;
     this.expected = expected;
     this.found = found;
+  }
+}
+
+// Thrown by streamEvents when `requireLogFields` names a field the stream does
+// not declare in its manifest `extraLogFields`, so no record can carry it.
+// Usually a configuration error (e.g. the root publication instead of /v2):
+// falling back to the chain would hide it, so a consumer should fail.
+export class MissingLogFieldsError extends Error {
+  readonly protocolId: string;
+  readonly missing: ExtraLogField[];
+  readonly declared: ExtraLogField[];
+  constructor(protocolId: string, missing: ExtraLogField[], declared: ExtraLogField[]) {
+    super(
+      `stream "${protocolId}" does not publish required log field(s) ${missing.join(", ")}; ` +
+        `declared extraLogFields: [${declared.join(", ")}]`,
+    );
+    this.name = "MissingLogFieldsError";
+    this.protocolId = protocolId;
+    this.missing = missing;
+    this.declared = declared;
   }
 }
 

@@ -4,8 +4,8 @@ import type { CanonicalEvent, CanonicalEntity, CanonicalRecord } from "@saga-syn
 import type { Store } from "@saga-sync/core";
 import { ChunkArchive } from "@saga-sync/producer";
 import { Manifest } from "@saga-sync/core";
-import { Client, NotPublishedError, AmbiguousStreamError, StreamGapError, RecordKindError } from "./client.js";
-import type { StreamOptions, StreamTarget } from "./client.js";
+import { Client, NotPublishedError, AmbiguousStreamError, StreamGapError, RecordKindError, MissingLogFieldsError } from "./client.js";
+import type { StreamOptions, StreamTarget, LogWith } from "./client.js";
 import { DigestMismatchError } from "./verify.js";
 import {
   generateKeyPair,
@@ -393,6 +393,77 @@ describe("Client", () => {
         new Client({ source }).streamEvents(target, { kind: "entity", ...extra }),
       );
       expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toMatch(/kind 'entity' cannot be combined/);
+    });
+  });
+
+  describe("requireLogFields", () => {
+    const TX = `0x${"ab".repeat(32)}` as const;
+    // Publish one chunk; `withTxHash` declares transactionHash (the /v2 shape).
+    async function publishLogs(withTxHash: boolean): Promise<void> {
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      if (withTxHash) await manifest.setProtocolMeta(PID, { extraLogFields: ["transactionHash"] });
+      const events = [1n, 2n].map((b) =>
+        withTxHash ? { ...event(b), transactionHash: TX } : event(b),
+      );
+      await manifest.appendChunk(PID, await archive.seal(PID, events, { from: 1n, to: 3n }));
+      await manifest.flush();
+    }
+    async function caught(it: AsyncIterable<unknown>): Promise<unknown> {
+      try {
+        for await (const _ of it) void _;
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    }
+
+    it("streams a stream that declares the field, typed as present with kind 'log'", async () => {
+      await publishLogs(true);
+      const hashes: string[] = [];
+      const stream = new Client({ source }).streamEvents(PID, {
+        kind: "log",
+        requireLogFields: ["transactionHash"],
+      });
+      for await (const e of stream) {
+        expectTypeOf(e).toEqualTypeOf<LogWith<"transactionHash">>();
+        expectTypeOf(e.transactionHash).toEqualTypeOf<`0x${string}`>();
+        hashes.push(e.transactionHash);
+      }
+      expect(hashes).toEqual([TX, TX]);
+    });
+
+    it("throws MissingLogFieldsError before any chunk fetch when the stream lacks the field", async () => {
+      await publishLogs(false);
+      source.getCalls = [];
+      const err = await caught(
+        new Client({ source }).streamEvents(PID, { kind: "log", requireLogFields: ["transactionHash"] }),
+      );
+      expect(err).toBeInstanceOf(MissingLogFieldsError);
+      expect(err).toMatchObject({ protocolId: PID, missing: ["transactionHash"], declared: [] });
+      expect(source.getCalls).toEqual(["index.json"]);
+    });
+
+    it("checks at runtime without kind, too", async () => {
+      await publishLogs(false);
+      const err = await caught(
+        new Client({ source }).streamEvents(PID, { requireLogFields: ["transactionHash"] }),
+      );
+      expect(err).toBeInstanceOf(MissingLogFieldsError);
+    });
+
+    it("an empty list requires nothing", async () => {
+      await publishLogs(false);
+      const err = await caught(new Client({ source }).streamEvents(PID, { kind: "log", requireLogFields: [] }));
+      expect(err).toBeUndefined();
+    });
+
+    it("throws up front with kind 'entity'", async () => {
+      await publishLogs(true);
+      const err = await caught(
+        new Client({ source }).streamEvents(PID, { kind: "entity", requireLogFields: ["transactionHash"] }),
+      );
       expect((err as Error).message).toMatch(/kind 'entity' cannot be combined/);
     });
   });

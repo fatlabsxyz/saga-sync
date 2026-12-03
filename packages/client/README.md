@@ -68,6 +68,13 @@ for await (const e of client.streamEvents(id)) all.push(e);
 - **`eventTopics`** — keep only these event `topic0`s (event types).
 - **`kind`** — `'log'` or `'entity'`: assert the stream's record kind and narrow
   the yielded type (see [Logs and entity records](#logs-and-entity-records)).
+- **`requireLogFields`** — optional log fields you need on every record, e.g.
+  `["transactionHash"]`. Checked against the stream's declared `extraLogFields`
+  before any chunk is fetched; an undeclared field throws
+  **`MissingLogFieldsError`** (`protocolId`, `missing`, `declared`), typically
+  because you pointed at the root publication instead of `/v2`. With
+  `kind: "log"` the yielded type marks the fields as present (`LogWith<F>`), so
+  `e.transactionHash` needs no check.
 
 `addresses`/`eventTopics` are validated against the manifest's `trackedAddresses` /
 `trackedEventTopics` and **throw** if you ask for something the stream doesn't track
