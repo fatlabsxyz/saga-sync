@@ -107,9 +107,16 @@ pub fn parse_logs(
         if line.is_empty() {
             return Err(invalid("empty line".into()));
         }
-        let raw: RawLog = serde_json::from_slice(line).map_err(|e| invalid(e.to_string()))?;
+        let raw: RawLog = serde_json::from_slice(line).map_err(|e| {
+            // An entity record lacks the log fields, so it fails here. Say what it is instead.
+            invalid(if is_entity(line) {
+                ENTITY.into()
+            } else {
+                e.to_string()
+            })
+        })?;
         if raw.entity.is_some() {
-            return Err(invalid("this is an entity record".into()));
+            return Err(invalid(ENTITY.into()));
         }
         if raw.transaction_hash.is_some() != transaction_hashes {
             return Err(invalid(if transaction_hashes {
@@ -152,6 +159,18 @@ pub fn parse_logs(
     }
 
     Ok(logs)
+}
+
+const ENTITY: &str = "this is an entity record, and entity streams are not supported";
+
+/// Whether `line` is an entity record (SPEC §3.4), which is told apart from a log by its `entity`
+/// field.
+fn is_entity(line: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Probe {
+        entity: Option<IgnoredAny>,
+    }
+    serde_json::from_slice::<Probe>(line).is_ok_and(|probe| probe.entity.is_some())
 }
 
 /// The line a publisher writes for this log.
@@ -300,6 +319,20 @@ mod tests {
                 matches!(parse(&lines, 15..16), Err(SagaError::InvalidLog { .. })),
                 "{lines:?}"
             );
+        }
+    }
+
+    #[test]
+    fn says_when_a_line_is_an_entity_record() {
+        let entity = r#"{"entity":"railgun-operation","blockNumber":"0xa","transactionIndex":"0x0","opIndex":"0x0"}"#;
+        for line in [
+            entity.to_string(),
+            log(10, 0).replace('}', r#","entity":"x"}"#),
+        ] {
+            let Err(SagaError::InvalidLog { reason, .. }) = parse(&[line], 0..100) else {
+                panic!("not rejected");
+            };
+            assert_eq!(reason, ENTITY);
         }
     }
 
