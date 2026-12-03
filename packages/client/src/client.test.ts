@@ -4,7 +4,7 @@ import type { CanonicalEvent } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
 import { ChunkArchive } from "@saga-sync/producer";
 import { Manifest } from "@saga-sync/core";
-import { Client, NotPublishedError, AmbiguousStreamError } from "./client.js";
+import { Client, NotPublishedError, AmbiguousStreamError, StreamGapError } from "./client.js";
 import { DigestMismatchError } from "./verify.js";
 import {
   generateKeyPair,
@@ -210,6 +210,58 @@ describe("Client", () => {
 
   it("rejects an invalid manifestTtlMs", () => {
     expect(() => new Client({ source, manifestTtlMs: -1 })).toThrow(/ttlMs/);
+  });
+
+  describe("streamEvents gap guard", () => {
+    // Seal chunk [from,to) with a single event, appending it as given —
+    // arbitrary ranges stage a non-contiguous publication.
+    async function sealChunk(from: bigint, to: bigint): Promise<void> {
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      const meta = await archive.seal(PID, [event(from)], { from, to });
+      await manifest.appendChunk(PID, meta);
+      await manifest.flush();
+    }
+
+    it("throws StreamGapError when the sealed chain has a hole in the window", async () => {
+      await sealChunk(1n, 2n);
+      await sealChunk(5n, 6n); // [2,5) never published
+      const client = new Client({ source });
+      await expect(collect(client.streamEvents(PID))).rejects.toThrow(StreamGapError);
+      await expect(collect(client.streamEvents(PID))).rejects.toThrow(/\[0x2,0x5\)/);
+    });
+
+    it("a window fully inside a covered range still streams past a distant gap", async () => {
+      await sealChunk(1n, 2n);
+      await sealChunk(5n, 6n);
+      const client = new Client({ source });
+      const got = await collect(client.streamEvents(PID, { fromBlock: 1n, toBlock: 2n }));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1"]);
+    });
+
+    it("throws on a non-adjacent sealed-to-hot seam", async () => {
+      await sealChunk(1n, 2n);
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      const hot = await archive.writeHotHead(PID, [event(9n)], { from: 9n, to: 10n });
+      await manifest.setHotHead(PID, hot);
+      await manifest.flush();
+      const client = new Client({ source });
+      await expect(collect(client.streamEvents(PID))).rejects.toThrow(/\[0x2,0x9\)/);
+    });
+
+    it("a post-crash overlap at the seam is not a gap", async () => {
+      await sealChunk(1n, 9n);
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      // The hot head re-serves 5..8: the producer crashed after sealing but
+      // before clearing it. Coverage overlaps; nothing is missing.
+      const hot = await archive.writeHotHead(PID, [event(5n)], { from: 5n, to: 10n });
+      await manifest.setHotHead(PID, hot);
+      await manifest.flush();
+      const client = new Client({ source });
+      await expect(collect(client.streamEvents(PID))).resolves.toHaveLength(2);
+    });
   });
 
   describe("manifest snapshot cache (manifestTtlMs)", () => {

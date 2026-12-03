@@ -168,7 +168,9 @@ export class Client {
   // is enforced per event: a chunk straddling a bound is fetched whole but only
   // its in-window events are emitted. `target` is either a protocol id or an
   // address selector; a selector resolves to one stream and implicitly filters
-  // to that address.
+  // to that address. Throws StreamGapError when the published chain has a hole
+  // (interior or sealed→hot seam) inside the window — a consumer must fill it
+  // from the chain or fail, never silently miss those events.
   async *streamEvents(
     target: StreamTarget,
     opts: StreamOptions = {},
@@ -187,6 +189,15 @@ export class Client {
       protocolId = resolveOne(manifest, target);
       effectiveOpts = { ...opts, addresses: [target.address] };
     }
+    // Refuse to stream a window that straddles a hole (interior or sealed→hot
+    // seam): silently skipping the range would drop its events (SPEC §3.5).
+    const { fromBlock, toBlock } = effectiveOpts;
+    const straddling = uncoveredGaps(manifest, protocolId).filter(
+      (g) =>
+        (toBlock === undefined || g.from < toBlock) &&
+        (fromBlock === undefined || g.to > fromBlock),
+    );
+    if (straddling.length > 0) throw new StreamGapError(protocolId, straddling);
     const sealed = selectSealedChunks(manifest.sealedChunks(protocolId), effectiveOpts);
     const hot = selectHotHead(manifest.hotHead(protocolId), effectiveOpts);
     const keepAddress = buildSetFilter(
@@ -205,7 +216,6 @@ export class Client {
     );
     // Enforce the window per record: chunk selection is by overlap, so a chunk
     // straddling fromBlock/toBlock also holds records outside the window.
-    const { fromBlock, toBlock } = effectiveOpts;
     const keep = (e: CanonicalRecord): boolean => {
       const b = BigInt(e.blockNumber);
       return (
@@ -305,6 +315,50 @@ export class AmbiguousStreamError extends Error {
     this.name = "AmbiguousStreamError";
     this.selector = selector;
     this.matches = matches;
+  }
+}
+
+// All holes in a stream's publication: interior holes reported by
+// manifest.gaps(), plus — when a hot head sits behind sealed chunks — a
+// non-adjacent sealed→hot seam [sealedTo, hotFrom), which breaks the
+// partition invariant of SPEC §5 just as much as an interior hole. An overlap
+// at the seam (hotFrom < sealedTo) is NOT a gap: the post-crash hot head
+// legitimately re-serves sealed blocks.
+function uncoveredGaps(
+  manifest: Manifest,
+  protocolId: string,
+): { from: bigint; to: bigint }[] {
+  const holes = manifest
+    .gaps(protocolId)
+    .map((g) => ({ from: BigInt(g.from), to: BigInt(g.to) }));
+  const sealed = manifest.sealedChunks(protocolId);
+  const hot = manifest.hotHead(protocolId);
+  if (sealed.length > 0 && hot !== undefined) {
+    const sealedTo = BigInt(sealed[sealed.length - 1]!.toBlock);
+    const hotFrom = BigInt(hot.fromBlock);
+    if (hotFrom > sealedTo) holes.push({ from: sealedTo, to: hotFrom });
+  }
+  return holes;
+}
+
+// Thrown by streamEvents when the publication has a hole inside the requested
+// window. Streaming past it would silently drop the events in the hole — the
+// worst failure a state-sync source can have (SPEC §3.5: the consumer would
+// read "not published" as "did not happen"). The consumer decides: fill the
+// listed ranges from the chain, or fail — never a truncated stream by default.
+// Carries every gap (half-open block ranges) the window intersects.
+export class StreamGapError extends Error {
+  readonly protocolId: string;
+  readonly gaps: { from: bigint; to: bigint }[];
+  constructor(protocolId: string, gaps: { from: bigint; to: bigint }[]) {
+    super(
+      `stream "${protocolId}" has ${gaps.length} gap(s) within the requested window: ` +
+        gaps.map((g) => `[0x${g.from.toString(16)},0x${g.to.toString(16)})`).join(", ") +
+        `; refusing to stream across a hole`,
+    );
+    this.name = "StreamGapError";
+    this.protocolId = protocolId;
+    this.gaps = gaps;
   }
 }
 

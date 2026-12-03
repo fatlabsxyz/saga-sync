@@ -6,7 +6,7 @@
 // modules. HttpStore, the manifest schema, and signature verification come from
 // @saga-sync/core.
 
-export { Client, NotPublishedError, AmbiguousStreamError } from "./client.js";
+export { Client, NotPublishedError, AmbiguousStreamError, StreamGapError } from "./client.js";
 export type { ClientOptions, StreamOptions, ProtocolSelector, StreamTarget, StreamCoverage } from "./client.js";
 export { HttpStore } from "@saga-sync/core";
 export type { Store } from "@saga-sync/core";

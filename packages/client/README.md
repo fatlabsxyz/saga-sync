@@ -59,7 +59,11 @@ for await (const e of client.streamEvents(id)) all.push(e);
 - **`fromBlock` / `toBlock`** — restrict to a half-open block window
   (`[fromBlock, toBlock)`). Only overlapping chunks are fetched, and the window
   is enforced per event: records of a straddling chunk outside the range are
-  never emitted.
+  never emitted. If the publication has a **hole** inside the window (a gap
+  between sealed chunks, or between the last sealed chunk and the hot head),
+  `streamEvents` throws **`StreamGapError`** before fetching anything; its
+  `gaps` lists the missing half-open ranges so you can fill them from the chain.
+  A window wholly inside covered data streams normally.
 - **`addresses`** — keep only events from these contract addresses.
 - **`eventTopics`** — keep only these event `topic0`s (event types).
 
@@ -69,7 +73,7 @@ for await (const e of client.streamEvents(id)) all.push(e);
 
 ```ts
 for await (const e of client.streamEvents(id, {
-  from: "0x8b1d26",
+  fromBlock: 0x8b1d26n,
   eventTopics: ["0xa945e51e…"], // Deposit only
 })) { … }
 ```
