@@ -1,6 +1,6 @@
 import { sha256Hex } from "@saga-sync/core";
 import type { ChunkMeta } from "@saga-sync/core";
-import type { CanonicalRecord } from "@saga-sync/core";
+import type { CanonicalEvent, CanonicalRecord } from "@saga-sync/core";
 import { isEntityRecord, BASE_LOG_FIELDS } from "@saga-sync/core";
 import type { ExtraLogField } from "@saga-sync/core";
 
@@ -88,6 +88,10 @@ export type ChunkExpectations = {
 };
 
 const TX_HASH = /^0x[0-9a-f]{64}$/;
+const ADDRESS = /^0x[0-9a-f]{40}$/;
+const WORD = /^0x[0-9a-f]{64}$/;
+// Whole bytes: an even number of lower-case hex digits, possibly none ("0x").
+const BYTES = /^0x(?:[0-9a-f]{2})*$/;
 // A quantity as SPEC §3.3 writes it: lower-case, minimal 0x-hex, no leading zeros.
 const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]*)$/;
 
@@ -119,6 +123,33 @@ function malformedQuantity(record: CanonicalRecord): string | null {
   return null;
 }
 
+// The byte-string fields of a log (SPEC §3.3 rules 1-2): lower-case 0x-hex of
+// the right width, 1-4 topics (the EVM maximum; a topicless anonymous log has
+// no topics[0] and the producer never publishes one), and eventTopic ===
+// topics[0]. Consumers filter on eventTopic but decode from topics, so a
+// mismatch would let a filter return a log that decodes as another event.
+function malformedLog(record: CanonicalEvent): string | null {
+  const { contractAddress, eventTopic, topics, data } = record as Record<string, unknown>;
+  if (typeof contractAddress !== "string" || !ADDRESS.test(contractAddress)) {
+    return `contractAddress ${JSON.stringify(contractAddress)} is not a lower-case 20-byte 0x-hex address`;
+  }
+  if (!Array.isArray(topics) || topics.length < 1 || topics.length > 4) {
+    return `topics must be an array of 1 to 4 entries; got ${JSON.stringify(topics)}`;
+  }
+  for (const t of topics) {
+    if (typeof t !== "string" || !WORD.test(t)) {
+      return `topic ${JSON.stringify(t)} is not a lower-case 32-byte 0x-hex word`;
+    }
+  }
+  if (eventTopic !== topics[0]) {
+    return `eventTopic ${JSON.stringify(eventTopic)} does not equal topics[0] ${topics[0]}`;
+  }
+  if (typeof data !== "string" || !BYTES.test(data)) {
+    return `data is not lower-case 0x-hex of whole bytes`;
+  }
+  return null;
+}
+
 // Validate the §3.3 properties the digest does not *semantically* enforce:
 //   1. every record's blockNumber is within the chunk's [fromBlock, toBlock) range
 //   2. records are strictly ascending by their sort key
@@ -127,6 +158,8 @@ function malformedQuantity(record: CanonicalRecord): string | null {
 //      declared extras, in serialization order
 //   5. every ordering quantity is a minimal lower-case 0x-hex string, and the
 //      in-block ones fit a JS number
+//   6. every log's address, topics and data are lower-case 0x-hex of the right
+//      width, with 1-4 topics and eventTopic === topics[0]
 // Empty chunks pass trivially. Mandatory on every chunk, like the digest.
 //
 // (3) matters because the two kinds carry different provenance: a log is
@@ -171,6 +204,13 @@ export function verifyChunkEvents(
           meta,
           `log ${describe(record)} has a malformed transactionHash ${String(txHash)}`,
         );
+      }
+    }
+
+    if (thisKind === "log") {
+      const badLog = malformedLog(record as CanonicalEvent);
+      if (badLog !== null) {
+        throw new CanonicalFormError(meta, `log ${describe(record)} ${badLog}`);
       }
     }
 

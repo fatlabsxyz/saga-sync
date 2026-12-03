@@ -174,6 +174,17 @@ describe("client CLI handlers", () => {
       expect(JSON.parse(res.text)).toMatchObject({ lastCoveredBlock: "0x18" });
     });
 
+    it("--since is stale when since is the last covered block (end is exclusive)", async () => {
+      // Coverage [0, 0x18): 0x17 is the last block with data. Asking "anything
+      // past 0x17?" must be stale — a consumer that treats the end as inclusive
+      // would answer "fresh" here forever.
+      await publish(source, "p", [{ from: 0n, to: 0x18n }]);
+      const res = await cmdHead(client, "p", { json: false, sinceBlock: 0x17n });
+      expect(res.stale).toBe(true);
+      expect(res.text).toContain("no new data since 0x17");
+      expect(res.text).toContain("last covered block: 0x17");
+    });
+
     it("--since is not stale when newer data exists", async () => {
       await publish(source, "p", [{ from: 0n, to: 0x20n }]);
       const res = await cmdHead(client, "p", { json: false, sinceBlock: 0x10n });
