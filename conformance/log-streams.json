@@ -1095,6 +1095,287 @@
       }
     },
     {
+      "name": "valid/entities",
+      "description": "Entity records, ordered by (blockNumber, transactionIndex, opIndex), with opaque payloads.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0xfa\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x4d278dfdff8efb2170ac0ca8c386f6c752ddfc75a7fc9fb27f12afc0ac3299a5\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\",\"boundParamsHash\":\"0x00000000000000000000000000000000000000000000000000000000000000ab\",\"nullifiers\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"hasUnshield\":true,\"utxoTreeIn\":3,\"note\":\"a \\\"quoted\\\" }, é\",\"nested\":{\"list\":[1,null,false]}}\n{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x1\"}\n{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x1\",\"opIndex\":\"0x0\",\"boundParamsHash\":\"0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4\"}\n{\"entity\":\"other-kind\",\"blockNumber\":\"0x12\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "entities": [
+          {
+            "entity": "railgun-operation",
+            "blockNumber": "0x10",
+            "transactionIndex": "0x0",
+            "opIndex": "0x0",
+            "payload": "{\"boundParamsHash\":\"0x00000000000000000000000000000000000000000000000000000000000000ab\",\"nullifiers\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"hasUnshield\":true,\"utxoTreeIn\":3,\"note\":\"a \\\"quoted\\\" }, é\",\"nested\":{\"list\":[1,null,false]}}"
+          },
+          {
+            "entity": "railgun-operation",
+            "blockNumber": "0x10",
+            "transactionIndex": "0x0",
+            "opIndex": "0x1",
+            "payload": "{}"
+          },
+          {
+            "entity": "railgun-operation",
+            "blockNumber": "0x10",
+            "transactionIndex": "0x1",
+            "opIndex": "0x0",
+            "payload": "{\"boundParamsHash\":\"0xd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4\"}"
+          },
+          {
+            "entity": "other-kind",
+            "blockNumber": "0x12",
+            "transactionIndex": "0x0",
+            "opIndex": "0x0",
+            "payload": "{}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "chunk/entity-order",
+      "description": "Entity records are sorted by (blockNumber, transactionIndex, opIndex).",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x69\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x23e59e34557a11330d5bccab568638b9a9dc66dce879146ff87fe8c5cf87e5eb\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x1\",\"opIndex\":\"0x0\"}\n{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x5\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-duplicate",
+      "description": "No two entity records share a position.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x63\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xd5fd10010b9e25d605308c64a12d8ded774b463ac94ec2c6ccc36f5d56090697\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x1\"}\n{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x1\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-outside-range",
+      "description": "Every entity record is inside the chunk's range.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x5d\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x52e0c04b11eba9ed66acd5706f6219426c988853dbcdd61207b64e1294bd6262\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x20\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-field-order",
+      "description": "entity, blockNumber, transactionIndex and opIndex come first, in that order.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x5d\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x42e45b00bab655fd5980d3b7b6b62ec89a960d4e6e0572f9e5fa043bb2723f6a\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"blockNumber\":\"0x10\",\"entity\":\"railgun-operation\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-padded-quantity",
+      "description": "The ordering fields have no leading zeros.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x5f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x639b5043755e87ba46574b5668d9fdd0b769200e6e989876e02ca626dea5e4c6\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x00\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-whitespace",
+      "description": "Entity records are compact JSON.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x5f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x95d19788ba6232b5003468ae8e125d9e870620af7ae25d990558a748c68b5be9\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\": \"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-payload-whitespace",
+      "description": "The payload is compact JSON too.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x62\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x1f4496bc1d6dc910188ff022118f3d0614e98b3b834921307f7fb1db4c0db5ba\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\",\"a\": 1}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-duplicate-payload-field",
+      "description": "No payload field appears twice.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x64\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xe207ac3d708c43ec245a5a377576a921e978bccec8b46d7e61e91eb4cb2205da\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\",\"a\":1,\"a\":2}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-repeats-fixed-field",
+      "description": "The payload doesn't repeat one of the four fixed fields.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x5f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x2ad9cac7aafae914f0fe5784aa3c0d1506a928220a7b253e9908ac7287d366cc\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\",\"opIndex\":\"0x1\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-kind-not-string",
+      "description": "entity is a string.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x4f\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xe2c46b9baae11267a0fc986d6a5f2b5b7b434dfafcff42ab49e96a86424fd75b\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":5,\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
+      "name": "chunk/entity-mixed-records",
+      "description": "A stream of entity records holds no logs (SPEC §3.4).",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0xab\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x72009d1e1bd3d38f114b38292a74e6bf0734359ed8ff227e6cc2478f2e13ba51\"\n          }\n        }\n      ]\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"entity\":\"railgun-operation\",\"blockNumber\":\"0x10\",\"transactionIndex\":\"0x0\",\"opIndex\":\"0x0\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x11\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20",
+        "records": "entities"
+      },
+      "expect": {
+        "error": "chunk"
+      }
+    },
+    {
       "name": "stream/gap",
       "description": "Sealed chunks must be contiguous.",
       "files": {

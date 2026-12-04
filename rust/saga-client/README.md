@@ -71,7 +71,43 @@ A reader downloads up to four chunks at once (`SagaClient::with_concurrency`), b
 order. Verified chunks are kept in a small in-memory cache, keyed by digest, so reading a stream in several
 small ranges doesn't download the same chunk each time. Nothing is written to disk.
 
-Entity streams (saga-sync spec §3.4) are not supported yet.
+## Entity records
+
+Some streams hold entity records (saga-sync spec §3.4) instead of logs: data no log carries, such as
+Railgun's per-transaction operations. Read them with `read_entities`, which returns each record's
+kind, block, transaction index and operation index, and the rest of its fields as compact JSON in
+their published order. Decode that with `Entity::decode_payload` into a type of your own.
+
+```rust,no_run
+# async fn example() -> Result<(), Box<dyn std::error::Error>> {
+# let client = saga_client::SagaClient::new("https://example.com/saga")?;
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Operation {
+    nullifiers: Vec<String>,
+}
+
+let stream = client.manifest().await?.stream("railgun-1-ops")?;
+let mut reader = client.read_entities(&stream, stream.blocks().unwrap_or_default())?;
+while let Some(entities) = reader.next_chunk().await? {
+    for entity in entities {
+        let operation: Operation = entity.decode_payload()?;
+        println!("{} nullifiers", operation.nullifiers.len());
+    }
+}
+# Ok(())
+# }
+```
+
+A stream holds one kind of record: `read_logs` rejects entity records, and `read_entities` rejects
+logs. Entity records are only as good as their publisher: unlike a log, one can't be checked against
+an archive node.
+
+The four fixed fields must come first, in canonical form, and records must be strictly ordered by
+block, transaction and operation. The payload is opaque: it must be compact JSON with no repeated
+field. The TS client also requires each line to survive a `JSON.parse` and `JSON.stringify` round
+trip unchanged, which rules out unusual number and escape forms that this reader accepts. A
+publisher that writes with `JSON.stringify`, as the reference producer does, satisfies both.
 
 The TS client runs the same conformance cases (`conformance/log-streams.json` at the repository
 root), so the two readers accept and reject the same publications.

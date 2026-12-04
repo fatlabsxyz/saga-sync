@@ -1,7 +1,10 @@
-use std::{io::Read, ops::Range};
+use std::{collections::HashSet, fmt, io::Read, ops::Range};
 
 use alloy_primitives::{Address, B256, Bytes};
-use serde::{Deserialize, de::IgnoredAny};
+use serde::{
+    Deserialize, Deserializer,
+    de::{DeserializeOwned, Error as _, IgnoredAny, MapAccess, Visitor},
+};
 use sha2::{Digest, Sha256};
 
 use crate::{Chunk, SagaError, quantity};
@@ -24,6 +27,74 @@ pub struct Log {
     pub log_index: u64,
     /// Only in streams that publish it.
     pub transaction_hash: Option<B256>,
+}
+
+/// A record that is not a log: something derived from chain data that no log carries, such as a
+/// Railgun operation. Only a stream's publisher vouches for it; unlike a log, it can't be checked
+/// against an archive node.
+///
+/// <https://github.com/fatlabsxyz/saga-sync/blob/master/SPEC.md#34-entity-records-non-log>
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entity {
+    /// The record's kind, such as `railgun-operation`, which names the payload's fields.
+    pub kind: String,
+    pub block_number: u64,
+    /// The index of the transaction in its block.
+    pub transaction_index: u64,
+    /// The index of the record in its transaction.
+    pub op_index: u64,
+    /// The other fields, in their published order, as one compact JSON object, or `{}`.
+    pub payload: String,
+}
+
+impl Entity {
+    /// Decodes the payload into a type of the caller's.
+    pub fn decode_payload<T: DeserializeOwned>(&self) -> Result<T, serde_json::Error> {
+        serde_json::from_str(&self.payload)
+    }
+}
+
+/// The fields every entity record starts with, in this order.
+const ENTITY_FIELDS: [&str; 4] = ["entity", "blockNumber", "transactionIndex", "opIndex"];
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawEntityHead {
+    entity: String,
+    #[serde(deserialize_with = "quantity::deserialize")]
+    block_number: u64,
+    #[serde(deserialize_with = "quantity::deserialize")]
+    transaction_index: u64,
+    #[serde(deserialize_with = "quantity::deserialize")]
+    op_index: u64,
+}
+
+/// A JSON object whose keys are all different, and none of them one of [`ENTITY_FIELDS`].
+struct PayloadKeys;
+
+impl<'de> Deserialize<'de> for PayloadKeys {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Keys;
+        impl<'de> Visitor<'de> for Keys {
+            type Value = PayloadKeys;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a JSON object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<PayloadKeys, A::Error> {
+                let mut seen = HashSet::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if ENTITY_FIELDS.contains(&key.as_str()) || !seen.insert(key.clone()) {
+                        return Err(A::Error::custom(format!("field {key:?} appears twice")));
+                    }
+                    map.next_value::<IgnoredAny>()?;
+                }
+                Ok(PayloadKeys)
+            }
+        }
+        deserializer.deserialize_map(Keys)
+    }
 }
 
 #[derive(Deserialize)]
@@ -86,27 +157,13 @@ pub fn parse_logs(
     let mut logs = Vec::new();
     let mut previous = None;
 
-    if content.is_empty() {
-        return Ok(logs);
-    }
-    let Some(body) = content.strip_suffix(b"\n") else {
-        return Err(SagaError::InvalidLog {
-            file: chunk.file.clone(),
-            record: content.split(|b| *b == b'\n').count() - 1,
-            reason: "the last line does not end with a newline".into(),
-        });
-    };
-
-    for (record, line) in body.split(|b| *b == b'\n').enumerate() {
-        let invalid = |reason: String| SagaError::InvalidLog {
+    for (record, line) in lines(chunk, content)?.enumerate() {
+        let invalid = |reason: String| SagaError::InvalidRecord {
             file: chunk.file.clone(),
             record,
             reason,
         };
 
-        if line.is_empty() {
-            return Err(invalid("empty line".into()));
-        }
         let raw: RawLog = serde_json::from_slice(line).map_err(|e| {
             // An entity record lacks the log fields, so it fails here. Say what it is instead.
             invalid(if is_entity(line) {
@@ -161,7 +218,129 @@ pub fn parse_logs(
     Ok(logs)
 }
 
-const ENTITY: &str = "this is an entity record, and entity streams are not supported";
+const ENTITY: &str = "this is an entity record, not a log";
+
+/// The lines of a chunk, which must each end with a newline, the last included, and not be empty.
+fn lines<'a>(
+    chunk: &Chunk,
+    content: &'a [u8],
+) -> Result<impl Iterator<Item = &'a [u8]>, SagaError> {
+    let invalid = |record, reason: &str| SagaError::InvalidRecord {
+        file: chunk.file.clone(),
+        record,
+        reason: reason.into(),
+    };
+    if content.is_empty() {
+        return Ok(None.into_iter().flatten());
+    }
+    let Some(body) = content.strip_suffix(b"\n") else {
+        let record = content.split(|b| *b == b'\n').count() - 1;
+        return Err(invalid(record, "the last line does not end with a newline"));
+    };
+    if let Some(record) = body.split(|b| *b == b'\n').position(<[u8]>::is_empty) {
+        return Err(invalid(record, "empty line"));
+    }
+    Ok(Some(body.split(|b| *b == b'\n')).into_iter().flatten())
+}
+
+/// Parses and checks every entity record in the chunk, and returns those in `range`.
+///
+/// Each record starts with the fields `entity`, `blockNumber`, `transactionIndex` and `opIndex`,
+/// in that order and canonical form. The payload that follows is opaque, but must be compact JSON
+/// with no repeated field.
+pub fn parse_entities(
+    chunk: &Chunk,
+    content: &[u8],
+    range: &Range<u64>,
+) -> Result<Vec<Entity>, SagaError> {
+    let mut entities = Vec::new();
+    let mut previous = None;
+
+    for (record, line) in lines(chunk, content)?.enumerate() {
+        let invalid = |reason: String| SagaError::InvalidRecord {
+            file: chunk.file.clone(),
+            record,
+            reason,
+        };
+
+        let head: RawEntityHead = serde_json::from_slice(line).map_err(|e| {
+            invalid(if is_entity(line) {
+                e.to_string()
+            } else {
+                "this is not an entity record".into()
+            })
+        })?;
+        let prefix = format!(
+            "{{\"entity\":{},\"blockNumber\":\"{:#x}\",\"transactionIndex\":\"{:#x}\",\"opIndex\":\"{:#x}\"",
+            serde_json::to_string(&head.entity).map_err(|e| invalid(e.to_string()))?,
+            head.block_number,
+            head.transaction_index,
+            head.op_index,
+        );
+        let payload = match line.strip_prefix(prefix.as_bytes()) {
+            Some(b"}") => "{}".to_string(),
+            Some([b',', fields @ .., b'}']) => format!("{{{}}}", String::from_utf8_lossy(fields)),
+            _ => {
+                return Err(invalid(
+                    "does not start with entity, blockNumber, transactionIndex and opIndex in \
+                     canonical form"
+                        .into(),
+                ));
+            }
+        };
+        if !is_compact(line) {
+            return Err(invalid("not compact JSON".into()));
+        }
+        serde_json::from_str::<PayloadKeys>(&payload).map_err(|e| invalid(e.to_string()))?;
+        if head.transaction_index > MAX_SAFE_INTEGER || head.op_index > MAX_SAFE_INTEGER {
+            return Err(invalid("transactionIndex or opIndex is too large".into()));
+        }
+        if !(chunk.from_block..chunk.to_block).contains(&head.block_number) {
+            return Err(invalid(format!(
+                "block {} is outside the chunk",
+                head.block_number
+            )));
+        }
+        let position = Some((head.block_number, head.transaction_index, head.op_index));
+        if position <= previous {
+            return Err(invalid("out of order".into()));
+        }
+        previous = position;
+
+        if range.contains(&head.block_number) {
+            entities.push(Entity {
+                kind: head.entity,
+                block_number: head.block_number,
+                transaction_index: head.transaction_index,
+                op_index: head.op_index,
+                payload,
+            });
+        }
+    }
+
+    Ok(entities)
+}
+
+/// Whether `line` has no whitespace outside its strings.
+fn is_compact(line: &[u8]) -> bool {
+    let (mut in_string, mut escaped) = (false, false);
+    for &byte in line {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+        } else if byte == b'"' {
+            in_string = true;
+        } else if byte.is_ascii_whitespace() {
+            return false;
+        }
+    }
+    true
+}
 
 /// Whether `line` is an entity record (SPEC §3.4), which is told apart from a log by its `entity`
 /// field.
@@ -316,7 +495,7 @@ mod tests {
             with("}", r#","entity":"railgun-operation"}"#),
         ] {
             assert!(
-                matches!(parse(&lines, 15..16), Err(SagaError::InvalidLog { .. })),
+                matches!(parse(&lines, 15..16), Err(SagaError::InvalidRecord { .. })),
                 "{lines:?}"
             );
         }
@@ -329,10 +508,80 @@ mod tests {
             entity.to_string(),
             log(10, 0).replace('}', r#","entity":"x"}"#),
         ] {
-            let Err(SagaError::InvalidLog { reason, .. }) = parse(&[line], 0..100) else {
+            let Err(SagaError::InvalidRecord { reason, .. }) = parse(&[line], 0..100) else {
                 panic!("not rejected");
             };
             assert_eq!(reason, ENTITY);
+        }
+    }
+
+    fn entity(block: u64, tx: u64, op: u64, payload: &str) -> String {
+        format!(
+            r#"{{"entity":"op","blockNumber":"{block:#x}","transactionIndex":"{tx:#x}","opIndex":"{op:#x}"{payload}}}"#
+        )
+    }
+
+    fn parse_entity_lines(lines: &[String]) -> Result<Vec<Entity>, SagaError> {
+        parse_entities(&chunk(b""), content(lines).as_bytes(), &(0..100))
+    }
+
+    #[test]
+    fn reads_entity_records_and_their_payload() {
+        #[derive(Deserialize)]
+        struct Payload {
+            hash: String,
+        }
+
+        let entities = parse_entity_lines(&[
+            entity(10, 0, 0, ""),
+            entity(10, 0, 1, r#","hash":"0x01","nested":{"list":[1,"a b"]}"#),
+            entity(11, 2, 0, r#","escaped":"q\"}, x""#),
+        ])
+        .unwrap();
+        let positions: Vec<_> = entities
+            .iter()
+            .map(|e| (e.block_number, e.transaction_index, e.op_index))
+            .collect();
+        assert_eq!(positions, [(10, 0, 0), (10, 0, 1), (11, 2, 0)]);
+        assert_eq!(entities[0].payload, "{}");
+        assert_eq!(
+            entities[1].payload,
+            r#"{"hash":"0x01","nested":{"list":[1,"a b"]}}"#
+        );
+        assert_eq!(entities[2].payload, r#"{"escaped":"q\"}, x"}"#);
+        assert_eq!(
+            entities[1].decode_payload::<Payload>().unwrap().hash,
+            "0x01"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_entity_records() {
+        for line in [
+            entity(10, 0, 0, "").replace(r#""blockNumber":"0xa","#, "") + "",
+            r#"{"blockNumber":"0xa","entity":"op","transactionIndex":"0x0","opIndex":"0x0"}"#
+                .into(),
+            entity(10, 0, 0, "").replace("0xa", "0x0a"),
+            entity(10, 0, 0, r#","a":1,"a":2"#),
+            entity(10, 0, 0, r#","opIndex":"0x1""#),
+            entity(10, 0, 0, r#","a": 1"#),
+            entity(10, 0, 0, "").replace(':', ": "),
+            log(10, 0),
+            entity(9, 0, 0, ""),
+        ] {
+            assert!(
+                matches!(
+                    parse_entity_lines(std::slice::from_ref(&line)),
+                    Err(SagaError::InvalidRecord { .. })
+                ),
+                "{line}"
+            );
+        }
+        for lines in [
+            [entity(10, 1, 0, ""), entity(10, 0, 5, "")],
+            [entity(10, 0, 1, ""), entity(10, 0, 1, "")],
+        ] {
+            assert!(parse_entity_lines(&lines).is_err(), "{lines:?}");
         }
     }
 
@@ -343,7 +592,7 @@ mod tests {
             assert!(
                 matches!(
                     parse_content(&content, 0..100),
-                    Err(SagaError::InvalidLog { .. })
+                    Err(SagaError::InvalidRecord { .. })
                 ),
                 "{content:?}"
             );

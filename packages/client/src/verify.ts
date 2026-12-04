@@ -161,8 +161,17 @@ function logProblem(record: CanonicalRecord): string | null {
   return null;
 }
 
-// Entity payloads are opaque to the spec; only the ordering triple is checked.
+const ENTITY_FIELDS = ["entity", "blockNumber", "transactionIndex", "opIndex"];
+
+// Entity payloads are opaque to the spec; only the four fields every record
+// starts with are checked: present, first, in this order (SPEC §3.4), and the
+// ordering triple in minimal hex. A payload field that repeats one of them is
+// caught by the round-trip comparison, since JSON.parse keeps only the last.
 function entityProblem(record: CanonicalRecord): string | null {
+  const keys = Object.keys(record).slice(0, ENTITY_FIELDS.length);
+  if (keys.join(",") !== ENTITY_FIELDS.join(",")) {
+    return `does not start with ${ENTITY_FIELDS.join(", ")}`;
+  }
   for (const field of ["blockNumber", "transactionIndex", "opIndex"] as const) {
     const value = (record as Record<string, unknown>)[field];
     if (typeof value !== "string" || !QUANTITY.test(value)) {

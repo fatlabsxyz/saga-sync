@@ -1,5 +1,6 @@
 use std::{
     collections::VecDeque,
+    marker::PhantomData,
     ops::Range,
     sync::{Arc, Mutex, PoisonError},
 };
@@ -11,9 +12,9 @@ use tracing::{debug, warn};
 use web_time::Duration;
 
 use crate::{
-    Chunk, Log, Manifest, SagaError, Stream,
+    Chunk, Entity, Log, Manifest, SagaError, Stream,
     cache::ChunkCache,
-    chunk::{decode, parse_logs},
+    chunk::{decode, parse_entities, parse_logs},
     error::is_missing,
     signature::{self, PublicKey},
 };
@@ -132,21 +133,40 @@ impl SagaClient {
         }
     }
 
-    /// Reads the logs of the blocks in `range`, which the stream must fully cover.
+    /// Reads the logs of the blocks in `range`, which the stream must fully cover. A stream of
+    /// entity records can't be read this way.
     pub fn read_logs(
         &self,
         stream: &Stream,
         range: Range<u64>,
     ) -> Result<LogReader<'_>, SagaError> {
+        self.reader(stream, range)
+    }
+
+    /// Reads the entity records of the blocks in `range`, which the stream must fully cover. A
+    /// stream of logs can't be read this way.
+    pub fn read_entities(
+        &self,
+        stream: &Stream,
+        range: Range<u64>,
+    ) -> Result<EntityReader<'_>, SagaError> {
+        self.reader(stream, range)
+    }
+
+    fn reader<R: Record>(
+        &self,
+        stream: &Stream,
+        range: Range<u64>,
+    ) -> Result<Reader<'_, R>, SagaError> {
         stream.check_covers(&range)?;
-        Ok(LogReader {
+        Ok(Reader {
             client: self,
             stream: stream.clone(),
             range,
             refreshed: false,
             downloaded: VecDeque::new(),
-            addresses: None,
-            event_topics: None,
+            filters: Filters::default(),
+            records: PhantomData,
         })
     }
 
@@ -260,8 +280,79 @@ impl SagaClient {
     }
 }
 
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for crate::Log {}
+    impl Sealed for crate::Entity {}
+}
+
+/// What a stream holds: [`Log`]s, or [`Entity`] records. A stream never holds both.
+pub trait Record: Sized + sealed::Sealed {
+    #[doc(hidden)]
+    fn parse(
+        chunk: &Chunk,
+        content: &[u8],
+        range: &Range<u64>,
+        stream: &Stream,
+    ) -> Result<Vec<Self>, SagaError>;
+
+    #[doc(hidden)]
+    fn wanted(&self, _filters: &Filters) -> bool {
+        true
+    }
+}
+
+impl Record for Log {
+    fn parse(
+        chunk: &Chunk,
+        content: &[u8],
+        range: &Range<u64>,
+        stream: &Stream,
+    ) -> Result<Vec<Self>, SagaError> {
+        parse_logs(chunk, content, range, stream.transaction_hashes)
+    }
+
+    fn wanted(&self, filters: &Filters) -> bool {
+        filters
+            .addresses
+            .as_ref()
+            .is_none_or(|addresses| addresses.contains(&self.address))
+            && filters
+                .event_topics
+                .as_ref()
+                .is_none_or(|topics| topics.contains(&self.topics[0]))
+    }
+}
+
+impl Record for Entity {
+    fn parse(
+        chunk: &Chunk,
+        content: &[u8],
+        range: &Range<u64>,
+        _stream: &Stream,
+    ) -> Result<Vec<Self>, SagaError> {
+        parse_entities(chunk, content, range)
+    }
+}
+
+#[doc(hidden)]
+#[derive(Default)]
+pub struct Filters {
+    /// If set, only logs from these contracts are returned.
+    addresses: Option<Vec<Address>>,
+    /// If set, only logs with these event topics are returned.
+    event_topics: Option<Vec<B256>>,
+}
+
 /// Reads a range of a stream one chunk at a time. See [`SagaClient::read_logs`].
-pub struct LogReader<'a> {
+pub type LogReader<'a> = Reader<'a, Log>;
+
+/// Reads a range of a stream of entity records one chunk at a time. See
+/// [`SagaClient::read_entities`].
+pub type EntityReader<'a> = Reader<'a, Entity>;
+
+/// Reads a range of a stream one chunk at a time: a [`LogReader`] or an [`EntityReader`].
+pub struct Reader<'a, R> {
     client: &'a SagaClient,
     stream: Stream,
     /// The blocks left to read.
@@ -269,10 +360,8 @@ pub struct LogReader<'a> {
     refreshed: bool,
     /// The next chunks, starting with the one at the start of `range`.
     downloaded: VecDeque<Download>,
-    /// If set, only logs from these contracts are returned.
-    addresses: Option<Vec<Address>>,
-    /// If set, only logs with these event topics are returned.
-    event_topics: Option<Vec<B256>>,
+    filters: Filters,
+    records: PhantomData<R>,
 }
 
 struct Download {
@@ -289,7 +378,7 @@ impl LogReader<'_> {
     /// checked.
     pub fn with_addresses(mut self, addresses: &[Address]) -> Result<Self, SagaError> {
         self.check_tracked(addresses, &self.stream.tracked_addresses, "address")?;
-        self.addresses = Some(addresses.to_vec());
+        self.filters.addresses = Some(addresses.to_vec());
         Ok(self)
     }
 
@@ -298,7 +387,7 @@ impl LogReader<'_> {
     /// Each one must be among the stream's `trackedEventTopics`, when it lists them.
     pub fn with_event_topics(mut self, topics: &[B256]) -> Result<Self, SagaError> {
         self.check_tracked(topics, &self.stream.tracked_event_topics, "event topic")?;
-        self.event_topics = Some(topics.to_vec());
+        self.filters.event_topics = Some(topics.to_vec());
         Ok(self)
     }
 
@@ -320,24 +409,16 @@ impl LogReader<'_> {
             None => Ok(()),
         }
     }
+}
 
-    fn wanted(&self, log: &Log) -> bool {
-        self.addresses
-            .as_ref()
-            .is_none_or(|addresses| addresses.contains(&log.address))
-            && self
-                .event_topics
-                .as_ref()
-                .is_none_or(|topics| topics.contains(&log.topics[0]))
-    }
-
-    /// The logs of the next chunk, in order, or `None` at the end of the range. The list is empty
-    /// if the chunk has no logs in the range, or none that the filters keep.
+impl<R: Record> Reader<'_, R> {
+    /// The records of the next chunk, in order, or `None` at the end of the range. The list is
+    /// empty if the chunk has no records in the range, or none that the filters keep.
     ///
     /// If the hot head was replaced after the manifest was fetched, this fetches the manifest once
     /// more and continues from the same block. After an error, calling this again retries the same
-    /// chunk. Apart from those the filters leave out, logs are never skipped or returned twice.
-    pub async fn next_chunk(&mut self) -> Result<Option<Vec<Log>>, SagaError> {
+    /// chunk. Apart from those the filters leave out, records are never skipped or returned twice.
+    pub async fn next_chunk(&mut self) -> Result<Option<Vec<R>>, SagaError> {
         while !self.range.is_empty() {
             if self.downloaded.is_empty() {
                 self.downloaded = self.download().await;
@@ -351,19 +432,14 @@ impl LogReader<'_> {
                 });
             };
 
-            let logs = next.content.and_then(|content| {
-                parse_logs(
-                    &next.chunk,
-                    &content,
-                    &self.range,
-                    self.stream.transaction_hashes,
-                )
-            });
-            match logs {
-                Ok(mut logs) => {
+            let records = next
+                .content
+                .and_then(|content| R::parse(&next.chunk, &content, &self.range, &self.stream));
+            match records {
+                Ok(mut records) => {
                     self.range.start = next.chunk.to_block;
-                    logs.retain(|log| self.wanted(log));
-                    return Ok(Some(logs));
+                    records.retain(|record| record.wanted(&self.filters));
+                    return Ok(Some(records));
                 }
                 Err(e) => {
                     // The chunks after this one can't be used until it is read.

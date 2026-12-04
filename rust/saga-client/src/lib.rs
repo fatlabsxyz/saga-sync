@@ -8,7 +8,7 @@ mod manifest;
 mod quantity;
 mod signature;
 
-pub use chunk::Log;
-pub use client::{LogReader, SagaClient};
+pub use chunk::{Entity, Log};
+pub use client::{EntityReader, LogReader, Reader, Record, SagaClient};
 pub use error::SagaError;
 pub use manifest::{Chunk, Manifest, Stream};

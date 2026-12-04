@@ -50,8 +50,8 @@ pub enum SagaError {
     },
     #[error("{0} does not match its digest")]
     DigestMismatch(String),
-    #[error("invalid log in {file}, record {record}: {reason}")]
-    InvalidLog {
+    #[error("invalid record in {file}, record {record}: {reason}")]
+    InvalidRecord {
         file: String,
         record: usize,
         reason: String,

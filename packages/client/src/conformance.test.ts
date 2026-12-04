@@ -25,6 +25,12 @@
 // A list returns every key, or with `prefix` the keys of that family: the prefix
 // itself and keys extending it by a "-" segment.
 //
+// A read with `records: "entities"` reads entity records (SPEC §3.4); each is
+// compared by its four fixed fields and its payload as compact JSON. Both readers
+// require the payload to be compact with no repeated field. The TS client also
+// requires a JSON.parse/JSON.stringify round trip to be exact, which no case
+// tests, since the Rust reader can't reproduce JavaScript's number formatting.
+//
 // Reads always cover whole chunks: the readers differ, by design, in how they
 // treat a range that a stream doesn't fully cover, or that splits a chunk.
 
@@ -48,6 +54,15 @@ import { CanonicalFormError, DigestMismatchError, StreamFormError } from "./veri
 
 const FILE = fileURLToPath(new URL("../../../conformance/log-streams.json", import.meta.url));
 
+// An entity record as read: its four fixed fields, and the rest as compact JSON.
+type EntityResult = {
+  entity: string;
+  blockNumber: string;
+  transactionIndex: string;
+  opIndex: string;
+  payload: string;
+};
+
 type ErrorKind = "signature" | "stream" | "chunk" | "request";
 type Reader = "ts" | "rust";
 
@@ -67,9 +82,15 @@ type Case = {
     toBlock: string;
     addresses?: string[];
     eventTopics?: string[];
+    // "entities" reads a stream of entity records (SPEC §3.4); the default is logs.
+    records?: "entities";
   };
   list?: { prefix?: string };
-  expect: { logs: [string, string][] } | { keys: string[] } | { error: ErrorKind };
+  expect:
+    | { logs: [string, string][] }
+    | { entities: EntityResult[] }
+    | { keys: string[] }
+    | { error: ErrorKind };
   // Readers that don't implement what the case needs yet, and why.
   unsupported?: Partial<Record<Reader, string>>;
 };
@@ -525,6 +546,59 @@ export function buildCases(): Case[] {
     }
   }
 
+  // Entity records (SPEC §3.4).
+  {
+    const entity = (block: number, tx: number, op: number, payload: Record<string, unknown> = {}, kind = "railgun-operation") =>
+      ({ entity: kind, blockNumber: hex(block), transactionIndex: hex(tx), opIndex: hex(op), ...payload }) as Log;
+    const result = (e: Log): EntityResult => {
+      const { entity: kind, blockNumber, transactionIndex, opIndex, ...payload } = e as Record<string, string>;
+      return { entity: kind!, blockNumber: blockNumber!, transactionIndex: transactionIndex!, opIndex: opIndex!, payload: JSON.stringify(payload) };
+    };
+    const entityRead = { ...read(0x10, 0x20), records: "entities" as const };
+    const good = [
+      entity(0x10, 0, 0, {
+        boundParamsHash: `0x${"0".repeat(62)}ab`,
+        nullifiers: [TOPIC, TOPIC_ARG],
+        hasUnshield: true,
+        utxoTreeIn: 3,
+        note: "a \"quoted\" }, é",
+        nested: { list: [1, null, false] },
+      }),
+      entity(0x10, 0, 1),
+      entity(0x10, 1, 0, { boundParamsHash: TX }),
+      entity(0x12, 0, 0, {}, "other-kind"),
+    ];
+    add({
+      name: "valid/entities",
+      description: "Entity records, ordered by (blockNumber, transactionIndex, opIndex), with opaque payloads.",
+      files: oneChunk(jsonl(good)),
+      read: entityRead,
+      expect: { entities: good.map(result) },
+    });
+    const badEntities = (name: string, description: string, content: string) =>
+      add({
+        name: `chunk/${name}`,
+        description,
+        files: oneChunk(content),
+        read: entityRead,
+        expect: { error: "chunk" },
+      });
+    const fixed = (block = 0x10) => JSON.stringify(entity(block, 0, 0));
+    badEntities("entity-order", "Entity records are sorted by (blockNumber, transactionIndex, opIndex).",
+      jsonl([entity(0x10, 1, 0), entity(0x10, 0, 5)]));
+    badEntities("entity-duplicate", "No two entity records share a position.", jsonl([entity(0x10, 0, 1), entity(0x10, 0, 1)]));
+    badEntities("entity-outside-range", "Every entity record is inside the chunk's range.", jsonl([entity(0x20, 0, 0)]));
+    badEntities("entity-field-order", "entity, blockNumber, transactionIndex and opIndex come first, in that order.",
+      JSON.stringify({ blockNumber: "0x10", entity: "railgun-operation", transactionIndex: "0x0", opIndex: "0x0" }) + "\n");
+    badEntities("entity-padded-quantity", "The ordering fields have no leading zeros.", jsonl([entity(0x10, 0, 0)]).replace('"opIndex":"0x0"', '"opIndex":"0x00"'));
+    badEntities("entity-whitespace", "Entity records are compact JSON.", fixed().replace('"entity":', '"entity": ') + "\n");
+    badEntities("entity-payload-whitespace", "The payload is compact JSON too.", fixed().replace(/}$/, ',"a": 1}') + "\n");
+    badEntities("entity-duplicate-payload-field", "No payload field appears twice.", fixed().replace(/}$/, ',"a":1,"a":2}') + "\n");
+    badEntities("entity-repeats-fixed-field", "The payload doesn't repeat one of the four fixed fields.", fixed().replace(/}$/, ',"opIndex":"0x1"}') + "\n");
+    badEntities("entity-kind-not-string", "entity is a string.", fixed().replace('"entity":"railgun-operation"', '"entity":5') + "\n");
+    badEntities("entity-mixed-records", "A stream of entity records holds no logs (SPEC §3.4).", jsonl([entity(0x10, 0, 0), log(0x11)]));
+  }
+
   // Malformed streams.
   const twoChunks = (first: [number, number], second: [number, number], hot = false): Case["files"] =>
     publication({
@@ -716,6 +790,7 @@ async function runCase(c: Case): Promise<Case["expect"]> {
     ? { address: r.byAddress.address as `0x${string}`, ...(r.byAddress.chainId ? { chainId: r.byAddress.chainId as `0x${string}` } : {}) }
     : r.stream!;
   const found: [string, string][] = [];
+  const entities: EntityResult[] = [];
   try {
     for await (const record of client.streamEvents(target, {
       fromBlock: BigInt(r.fromBlock),
@@ -723,14 +798,26 @@ async function runCase(c: Case): Promise<Case["expect"]> {
       ...(r.addresses ? { addresses: r.addresses as `0x${string}`[] } : {}),
       ...(r.eventTopics ? { eventTopics: r.eventTopics as `0x${string}`[] } : {}),
     })) {
-      found.push([record.blockNumber, (record as { logIndex: string }).logIndex]);
+      if (r.records === "entities") {
+        // A log in an entity read can't match the expected entities.
+        const { entity, blockNumber, transactionIndex, opIndex, ...payload } = record as Record<string, unknown>;
+        entities.push({
+          entity: entity as string,
+          blockNumber: blockNumber as string,
+          transactionIndex: transactionIndex as string,
+          opIndex: opIndex as string,
+          payload: JSON.stringify(payload),
+        });
+      } else {
+        found.push([record.blockNumber, (record as { logIndex: string }).logIndex]);
+      }
     }
   } catch (err) {
     const kind = errorKind(err);
     if (kind === "other") throw err;
     return { error: kind };
   }
-  return { logs: found };
+  return r.records === "entities" ? { entities } : { logs: found };
 }
 
 describe("conformance", () => {

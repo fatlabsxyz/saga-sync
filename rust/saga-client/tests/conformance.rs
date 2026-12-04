@@ -49,6 +49,17 @@ struct Read {
     to_block: String,
     addresses: Option<Vec<Address>>,
     event_topics: Option<Vec<B256>>,
+    records: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EntityResult {
+    entity: String,
+    block_number: String,
+    transaction_index: String,
+    op_index: String,
+    payload: String,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +78,7 @@ struct List {
 #[serde(rename_all = "camelCase")]
 enum Expect {
     Logs(Vec<(String, String)>),
+    Entities(Vec<EntityResult>),
     Keys(Vec<String>),
     Error(String),
 }
@@ -140,7 +152,7 @@ fn kind(error: &SagaError) -> &'static str {
         SagaError::InvalidManifest(_)
         | SagaError::UnsupportedCompression(_)
         | SagaError::InvalidStream { .. } => "stream",
-        SagaError::DigestMismatch(_) | SagaError::Gzip { .. } | SagaError::InvalidLog { .. } => {
+        SagaError::DigestMismatch(_) | SagaError::Gzip { .. } | SagaError::InvalidRecord { .. } => {
             "chunk"
         }
         SagaError::MissingStream(_)
@@ -189,7 +201,7 @@ async fn run(case: &Case) -> Expect {
 
     let read = case.read.as_ref().unwrap();
     let range = quantity(&read.from_block)..quantity(&read.to_block);
-    let result: Result<Vec<(String, String)>, SagaError> = async {
+    let result: Result<Expect, SagaError> = async {
         let manifest = client.manifest().await?;
         let (stream, addresses) = match &read.by_address {
             // Like the TS client, a read by address only returns that address's logs.
@@ -202,6 +214,20 @@ async fn run(case: &Case) -> Expect {
                 read.addresses.clone(),
             ),
         };
+        if read.records.as_deref() == Some("entities") {
+            let mut reader = client.read_entities(&stream, range)?;
+            let mut entities = Vec::new();
+            while let Some(chunk) = reader.next_chunk().await? {
+                entities.extend(chunk.into_iter().map(|e| EntityResult {
+                    entity: e.kind,
+                    block_number: format!("{:#x}", e.block_number),
+                    transaction_index: format!("{:#x}", e.transaction_index),
+                    op_index: format!("{:#x}", e.op_index),
+                    payload: e.payload,
+                }));
+            }
+            return Ok(Expect::Entities(entities));
+        }
         let mut reader = client.read_logs(&stream, range)?;
         if let Some(addresses) = &addresses {
             reader = reader.with_addresses(addresses)?;
@@ -218,12 +244,12 @@ async fn run(case: &Case) -> Expect {
                 )
             }));
         }
-        Ok(logs)
+        Ok(Expect::Logs(logs))
     }
     .await;
 
     match result {
-        Ok(logs) => Expect::Logs(logs),
+        Ok(expect) => expect,
         Err(error) => Expect::Error(kind(&error).to_string()),
     }
 }
