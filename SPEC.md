@@ -227,6 +227,7 @@ The client library is a thin layer responsible for downloading, validating, and 
    - Compare against the manifest's `digest` field. Reject on mismatch.
    - Verify event ordering within the chunk: strictly ascending by `(blockNumber, logIndex)`.
    - Verify every event's `blockNumber` falls within the chunk's `[fromBlock, toBlock)` range from the manifest.
+   - Verify every ordering quantity (`blockNumber`, `logIndex`; `transactionIndex`, `opIndex` for entity records) is minimal lowercase hex per §3.3, and that the in-block ones are at most 2^53 − 1, so a JavaScript consumer can hold them as numbers.
    - Verify every line is in canonical form (§3.3): exactly the record's canonical bytes, with the stream's declared `extraLogFields` and nothing else, and a newline after every line.
 7. **Hand validated event data to the application** for protocol-specific state reconstruction.
 
