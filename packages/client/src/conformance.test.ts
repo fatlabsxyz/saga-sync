@@ -268,6 +268,31 @@ export function buildCases(): Case[] {
     expect: logs([0x10, 0], [0x27, 0]),
   });
   add({
+    name: "valid/hot-head-overlap",
+    description:
+      "A hot head left over from a crash overlaps the sealed chunks. The sealed chunks are authoritative for their blocks, so the hot head's records for them are dropped, not returned twice.",
+    files: publication({
+      chunks: [
+        { from: 0x10, to: 0x20, content: jsonl([log(0x10), log(0x1c)]) },
+        { from: 0x18, to: 0x30, content: jsonl([log(0x1c), log(0x2f)]), hot: true },
+      ],
+    }),
+    read: read(0x10, 0x30),
+    expect: logs([0x10, 0], [0x1c, 0], [0x2f, 0]),
+  });
+  add({
+    name: "valid/hot-head-covered",
+    description: "A hot head wholly inside the sealed chunks is ignored, and covers no further blocks.",
+    files: publication({
+      chunks: [
+        { from: 0x10, to: 0x20, content: jsonl([log(0x10), log(0x1c)]) },
+        { from: 0x18, to: 0x20, content: jsonl([log(0x1c)]), hot: true },
+      ],
+    }),
+    read: read(0x10, 0x20),
+    expect: logs([0x10, 0], [0x1c, 0]),
+  });
+  add({
     name: "valid/only-hot-head",
     description: "A stream with nothing sealed yet.",
     files: publication({ chunks: [{ from: 0x10, to: 0x18, content: jsonl([log(0x10)]), hot: true }] }),
@@ -631,13 +656,6 @@ export function buildCases(): Case[] {
     name: "stream/overlap",
     description: "Sealed chunks must not overlap.",
     files: twoChunks([0x10, 0x20], [0x18, 0x30]),
-    read: read(0x10, 0x30),
-    expect: { error: "stream" },
-  });
-  add({
-    name: "stream/hot-head-overlap",
-    description: "The hot head must start where the sealed chunks end, not inside them.",
-    files: twoChunks([0x10, 0x20], [0x18, 0x30], true),
     read: read(0x10, 0x30),
     expect: { error: "stream" },
   });

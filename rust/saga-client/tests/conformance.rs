@@ -151,10 +151,12 @@ fn kind(error: &SagaError) -> &'static str {
         SagaError::MissingSignature | SagaError::InvalidSignature => "signature",
         SagaError::InvalidManifest(_)
         | SagaError::UnsupportedCompression(_)
-        | SagaError::InvalidStream { .. } => "stream",
-        SagaError::DigestMismatch(_) | SagaError::Gzip { .. } | SagaError::InvalidRecord { .. } => {
-            "chunk"
-        }
+        | SagaError::InvalidStream { .. }
+        | SagaError::Gap { .. } => "stream",
+        SagaError::DigestMismatch(_)
+        | SagaError::Gzip { .. }
+        | SagaError::InvalidRecord { .. }
+        | SagaError::WrongRecordKind { .. } => "chunk",
         SagaError::MissingStream(_)
         | SagaError::NoStreamTracks { .. }
         | SagaError::AmbiguousAddress { .. }

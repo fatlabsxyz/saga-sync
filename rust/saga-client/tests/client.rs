@@ -238,6 +238,57 @@ async fn a_range_that_is_not_covered_is_an_error() {
 }
 
 #[tokio::test]
+#[allow(clippy::single_range_in_vec_init)] // Lists of gaps, not of blocks.
+async fn a_gap_only_stops_a_read_that_crosses_it() {
+    let server = Server::start().await;
+    let a = chunk("a", 10, 20, &[10]);
+    let b = chunk("b", 25, 30, &[25, 29]);
+    let hot = chunk("hot", 30, 40, &[39]);
+    server.publish(&[&a, &b, &hot]);
+    server.set("index.json", [Reply::Body(manifest(&[&a, &b], Some(&hot)))]);
+    let client = server.client();
+
+    assert_eq!(read(&client, 25..40).await.unwrap(), [25, 29, 39]);
+    let Err(SagaError::Gap { gaps, .. }) = read(&client, 10..30).await else {
+        panic!("read across the gap");
+    };
+    assert_eq!(gaps, [20..25]);
+    // Refused before anything is downloaded.
+    assert_eq!(server.requests("a"), 0);
+}
+
+#[tokio::test]
+async fn required_log_fields_are_checked_up_front() {
+    let server = Server::start().await;
+    let a = chunk("a", 10, 20, &[10]);
+    server.publish(&[&a]);
+    server.set("index.json", [Reply::Body(manifest(&[&a], None))]);
+    let client = server.client();
+    let stream = client.manifest().await.unwrap().stream("s").unwrap();
+
+    let reader = client.read_logs(&stream, 10..20).unwrap();
+    let Err(SagaError::MissingLogFields {
+        missing, declared, ..
+    }) = reader.require_log_fields(&["transactionHash"])
+    else {
+        panic!("transactionHash isn't declared");
+    };
+    assert_eq!(
+        (missing, declared),
+        (vec!["transactionHash".to_string()], vec![])
+    );
+    assert_eq!(server.requests("a"), 0);
+
+    let reader = client.read_logs(&stream, 10..20).unwrap();
+    assert_eq!(
+        blocks(reader.require_log_fields(&[]).unwrap())
+            .await
+            .unwrap(),
+        [10]
+    );
+}
+
+#[tokio::test]
 async fn small_ranges_share_one_download() {
     let server = Server::start().await;
     let a = chunk("a", 10, 20, &[10, 15, 19]);
@@ -305,6 +356,101 @@ async fn continues_when_the_hot_head_is_replaced() {
         assert_eq!(read(&client, 10..30).await.unwrap(), [10, 19, 20, 29]);
         assert_eq!(server.requests("index.json"), 2);
     }
+}
+
+#[tokio::test]
+async fn a_hot_head_left_over_from_a_crash_is_not_read_twice() {
+    // The publisher sealed `b` but stopped before replacing the hot head, which repeats 25 and 29.
+    let a = chunk("a", 10, 20, &[10, 19]);
+    let b = chunk("b", 20, 30, &[20, 25, 29]);
+    let hot = chunk("hot", 25, 40, &[25, 29, 30, 39]);
+    let server = Server::start().await;
+    server.publish(&[&a, &b, &hot]);
+    server.set("index.json", [Reply::Body(manifest(&[&a, &b], Some(&hot)))]);
+    let client = server.client();
+
+    assert_eq!(
+        read(&client, 10..40).await.unwrap(),
+        [10, 19, 20, 25, 29, 30, 39]
+    );
+    assert_eq!(read(&client, 25..35).await.unwrap(), [25, 29, 30]);
+    assert_eq!(read(&client, 30..40).await.unwrap(), [30, 39]);
+
+    // A hot head inside the sealed chunks isn't downloaded.
+    let covered = chunk("covered", 25, 30, &[25, 29]);
+    let server = Server::start().await;
+    server.publish(&[&a, &b, &covered]);
+    server.set(
+        "index.json",
+        [Reply::Body(manifest(&[&a, &b], Some(&covered)))],
+    );
+    let client = server.client();
+    assert_eq!(read(&client, 10..30).await.unwrap(), [10, 19, 20, 25, 29]);
+    assert_eq!(server.requests("covered"), 0);
+}
+
+#[tokio::test]
+async fn a_cached_manifest_is_reused_until_it_expires() {
+    let server = Server::start().await;
+    let a = chunk("a", 10, 20, &[10]);
+    server.publish(&[&a]);
+    server.set("index.json", [Reply::Body(manifest(&[&a], None))]);
+
+    let client = server.client();
+    client.manifest().await.unwrap();
+    client.manifest().await.unwrap();
+    assert_eq!(server.requests("index.json"), 2);
+
+    let client = server
+        .client()
+        .with_manifest_ttl(Duration::from_millis(200));
+    let (first, second) = tokio::join!(client.manifest(), client.manifest());
+    first.unwrap();
+    second.unwrap();
+    client.manifest().await.unwrap();
+    assert_eq!(server.requests("index.json"), 3);
+
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    client.manifest().await.unwrap();
+    assert_eq!(server.requests("index.json"), 4);
+}
+
+#[tokio::test]
+async fn a_failed_manifest_fetch_is_not_cached() {
+    let server = Server::start().await;
+    let a = chunk("a", 10, 20, &[10]);
+    server.publish(&[&a]);
+    server.set(
+        "index.json",
+        [Reply::Status(500), Reply::Body(manifest(&[&a], None))],
+    );
+    let client = server.client().with_manifest_ttl(Duration::from_secs(60));
+    assert!(client.manifest().await.is_err());
+    assert!(client.manifest().await.is_ok());
+}
+
+#[tokio::test]
+async fn a_stale_hot_head_bypasses_the_cached_manifest() {
+    let a = chunk("a", 10, 20, &[10, 19]);
+    let old = chunk("old", 20, 30, &[20, 29]);
+    let sealed = chunk("sealed", 20, 28, &[20]);
+    let new = chunk("new", 28, 40, &[29, 35]);
+    let server = Server::start().await;
+    server.publish(&[&a, &sealed, &new]);
+    server.set("old", [Reply::Status(404)]);
+    server.set(
+        "index.json",
+        [
+            Reply::Body(manifest(&[&a], Some(&old))),
+            Reply::Body(manifest(&[&a, &sealed], Some(&new))),
+        ],
+    );
+
+    let client = server.client().with_manifest_ttl(Duration::from_secs(60));
+    assert_eq!(read(&client, 10..30).await.unwrap(), [10, 19, 20, 29]);
+    // The new manifest replaced the stale one in the cache.
+    assert_eq!(read(&client, 28..40).await.unwrap(), [29, 35]);
+    assert_eq!(server.requests("index.json"), 2);
 }
 
 #[tokio::test]

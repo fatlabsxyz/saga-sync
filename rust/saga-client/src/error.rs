@@ -1,3 +1,5 @@
+use std::fmt;
+
 use reqwest::StatusCode;
 
 /// Anything that can go wrong while reading a saga-sync publication.
@@ -40,6 +42,25 @@ pub enum SagaError {
     NotTracked { stream: String, what: String },
     #[error("stream {stream} does not cover blocks {from}..{to}")]
     NotCovered { stream: String, from: u64, to: u64 },
+    #[error(
+        "stream {stream} has no chunks for blocks {}; read around them, or get them from the chain",
+        gaps.iter().map(|gap| format!("{}..{}", gap.start, gap.end)).collect::<Vec<_>>().join(", ")
+    )]
+    Gap {
+        stream: String,
+        /// Each gap the range crosses, as published: blocks no chunk covers.
+        gaps: Vec<std::ops::Range<u64>>,
+    },
+    #[error(
+        "stream {stream} does not publish {} (it declares {})",
+        missing.join(", "),
+        if declared.is_empty() { "none".to_string() } else { declared.join(", ") }
+    )]
+    MissingLogFields {
+        stream: String,
+        missing: Vec<String>,
+        declared: Vec<String>,
+    },
     #[error("stream {0} changed its source while it was being read")]
     StreamChanged(String),
     #[error("could not decompress {file}: {source}")]
@@ -50,6 +71,13 @@ pub enum SagaError {
     },
     #[error("{0} does not match its digest")]
     DigestMismatch(String),
+    #[error("record {record} in {file} is {found}, not {expected}: is this the right stream?")]
+    WrongRecordKind {
+        file: String,
+        record: usize,
+        expected: RecordKind,
+        found: RecordKind,
+    },
     #[error("invalid record in {file}, record {record}: {reason}")]
     InvalidRecord {
         file: String,
@@ -73,4 +101,20 @@ impl SagaError {
 /// Object stores answer 403 for a missing object when the caller may not list the bucket.
 pub(crate) fn is_missing(status: StatusCode) -> bool {
     status == StatusCode::NOT_FOUND || status == StatusCode::FORBIDDEN
+}
+
+/// What a stream holds: logs, or entity records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecordKind {
+    Log,
+    Entity,
+}
+
+impl fmt::Display for RecordKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Log => "a log",
+            Self::Entity => "an entity record",
+        })
+    }
 }

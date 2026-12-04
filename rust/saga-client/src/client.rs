@@ -9,7 +9,7 @@ use alloy_primitives::{Address, B256};
 use futures::{StreamExt, future::join_all};
 use reqwest::Url;
 use tracing::{debug, warn};
-use web_time::Duration;
+use web_time::{Duration, Instant};
 
 use crate::{
     Chunk, Entity, Log, Manifest, SagaError, Stream,
@@ -44,6 +44,11 @@ pub struct SagaClient {
     concurrency: usize,
     cache: Mutex<ChunkCache>,
     store: Option<Arc<dyn ChunkStore>>,
+    /// How long a verified manifest is reused. Zero, the default, fetches it every time.
+    manifest_ttl: Duration,
+    /// The last verified manifest and when it was requested. An async lock, so that callers
+    /// waiting on a fetch in progress share its result instead of each making their own.
+    manifest_cache: futures::lock::Mutex<Option<(Instant, Manifest)>>,
 }
 
 impl SagaClient {
@@ -66,6 +71,8 @@ impl SagaClient {
             concurrency: DEFAULT_CONCURRENCY,
             cache: Mutex::new(ChunkCache::new(DEFAULT_CACHE_SIZE)),
             store: None,
+            manifest_ttl: Duration::ZERO,
+            manifest_cache: futures::lock::Mutex::new(None),
         })
     }
 
@@ -129,9 +136,41 @@ impl SagaClient {
         self
     }
 
+    /// Reuses a verified manifest for `ttl` instead of fetching it again, for callers that ask for
+    /// it often, such as several readers started at once. Calls made while it is being fetched wait
+    /// for that fetch. A failed fetch is not kept. The default, zero, fetches it on every call.
+    #[must_use]
+    pub fn with_manifest_ttl(mut self, ttl: Duration) -> Self {
+        self.manifest_ttl = ttl;
+        self
+    }
+
     /// Fetches the manifest, and checks its signature if a key is set. Call this for every sync:
-    /// publishers update the manifest regularly.
+    /// publishers update the manifest regularly. See [`with_manifest_ttl`](Self::with_manifest_ttl)
+    /// to reuse it for a while.
     pub async fn manifest(&self) -> Result<Manifest, SagaError> {
+        self.cached_manifest(false).await
+    }
+
+    /// The cached manifest if it is recent enough and `latest` is false, or a new one.
+    async fn cached_manifest(&self, latest: bool) -> Result<Manifest, SagaError> {
+        if self.manifest_ttl.is_zero() {
+            return self.verified_manifest().await;
+        }
+        let mut cached = self.manifest_cache.lock().await;
+        if !latest
+            && let Some((requested, manifest)) = cached.as_ref()
+            && requested.elapsed() < self.manifest_ttl
+        {
+            return Ok(manifest.clone());
+        }
+        let requested = Instant::now();
+        let manifest = self.verified_manifest().await?;
+        *cached = Some((requested, manifest.clone()));
+        Ok(manifest)
+    }
+
+    async fn verified_manifest(&self) -> Result<Manifest, SagaError> {
         if self.public_keys.is_empty() {
             return Manifest::parse(&self.fetch_manifest().await?);
         }
@@ -431,6 +470,26 @@ impl LogReader<'_> {
         Ok(self)
     }
 
+    /// Fails unless the stream publishes these optional log fields, such as `transactionHash`, on
+    /// every log, so that a stream without them is an error now rather than logs without them later.
+    /// With `transactionHash` required, every [`Log::transaction_hash`] is `Some`.
+    pub fn require_log_fields(self, fields: &[&str]) -> Result<Self, SagaError> {
+        let declared = self.stream.extra_log_fields();
+        let missing: Vec<String> = fields
+            .iter()
+            .filter(|field| !declared.contains(field))
+            .map(ToString::to_string)
+            .collect();
+        if missing.is_empty() {
+            return Ok(self);
+        }
+        Err(SagaError::MissingLogFields {
+            stream: self.stream.key.clone(),
+            missing,
+            declared: declared.iter().map(ToString::to_string).collect(),
+        })
+    }
+
     fn check_tracked<T: PartialEq + std::fmt::Display>(
         &self,
         wanted: &[T],
@@ -471,6 +530,13 @@ impl<R: Record> Reader<'_, R> {
                     to: self.range.end,
                 });
             };
+            // `check_covers` rules this out too, but skipping blocks would be the worst failure.
+            if next.chunk.from_block > self.range.start {
+                return Err(SagaError::Gap {
+                    stream: self.stream.key.clone(),
+                    gaps: std::iter::once(self.range.start..next.chunk.from_block).collect(),
+                });
+            }
 
             let records = next
                 .content
@@ -513,7 +579,12 @@ impl<R: Record> Reader<'_, R> {
 
     async fn refresh(&mut self) -> Result<(), SagaError> {
         self.refreshed = true;
-        let stream = self.client.manifest().await?.stream(&self.stream.key)?;
+        // Not a cached one: it may be the manifest that named the hot head that is gone.
+        let stream = self
+            .client
+            .cached_manifest(true)
+            .await?
+            .stream(&self.stream.key)?;
         if !self.stream.same_source(&stream) {
             return Err(SagaError::StreamChanged(stream.key));
         }

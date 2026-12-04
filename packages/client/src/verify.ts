@@ -95,7 +95,12 @@ export function verifyStreamChunks(
     if (chunk.digest?.type !== "sha256" || !WORD.test(chunk.digest.data)) {
       throw invalid(`${chunk.file} has an unsupported or malformed digest`);
     }
-    if (previous && chunk.fromBlock !== previous.toBlock) {
+    // A hot head may start inside the sealed chunks: one left over from a crash
+    // between sealing and clearing it re-serves sealed blocks, and streamEvents
+    // drops its records for them. It must still not leave a gap.
+    const seamOk =
+      chunk === hot && previous ? BigInt(chunk.fromBlock) <= BigInt(previous.toBlock) : false;
+    if (previous && chunk.fromBlock !== previous.toBlock && !seamOk) {
       throw invalid(
         `${chunk.file} starts at ${chunk.fromBlock}, but the previous chunk ends at ${previous.toBlock}`,
       );

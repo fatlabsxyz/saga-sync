@@ -7,7 +7,7 @@ use serde::{
 };
 use sha2::{Digest, Sha256};
 
-use crate::{Chunk, SagaError, quantity};
+use crate::{Chunk, RecordKind, SagaError, quantity};
 
 const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 
@@ -109,8 +109,6 @@ struct RawLog {
     #[serde(deserialize_with = "quantity::deserialize")]
     log_index: u64,
     transaction_hash: Option<B256>,
-    /// Only entity records have this.
-    entity: Option<IgnoredAny>,
 }
 
 /// Decompresses a chunk, up to `limit` bytes, and checks its digest.
@@ -164,23 +162,28 @@ pub fn parse_logs(
             reason,
         };
 
-        let raw: RawLog = serde_json::from_slice(line).map_err(|e| {
-            // An entity record lacks the log fields, so it fails here. Say what it is instead.
-            invalid(if is_entity(line) {
-                ENTITY.into()
-            } else {
-                e.to_string()
-            })
-        })?;
-        if raw.entity.is_some() {
-            return Err(invalid(ENTITY.into()));
+        // An entity record lacks the log fields, so it would fail to parse. Say what it is instead.
+        if is_entity(line) {
+            return Err(wrong_kind(
+                chunk,
+                record,
+                RecordKind::Log,
+                RecordKind::Entity,
+            ));
         }
+        let raw: RawLog = serde_json::from_slice(line).map_err(|e| invalid(e.to_string()))?;
         if raw.transaction_hash.is_some() != transaction_hashes {
             return Err(invalid(if transaction_hashes {
                 "the stream declares transactionHash, but this log has none".into()
             } else {
                 "transactionHash is not declared by the stream".into()
             }));
+        }
+        if raw.topics.len() > MAX_TOPICS {
+            return Err(invalid(format!(
+                "{} topics, more than {MAX_TOPICS}",
+                raw.topics.len()
+            )));
         }
         if raw.topics.first() != Some(&raw.event_topic) {
             return Err(invalid("eventTopic is not the first topic".into()));
@@ -218,7 +221,17 @@ pub fn parse_logs(
     Ok(logs)
 }
 
-const ENTITY: &str = "this is an entity record, not a log";
+/// The EVM's limit: `LOG4` is the opcode with the most.
+const MAX_TOPICS: usize = 4;
+
+fn wrong_kind(chunk: &Chunk, record: usize, expected: RecordKind, found: RecordKind) -> SagaError {
+    SagaError::WrongRecordKind {
+        file: chunk.file.clone(),
+        record,
+        expected,
+        found,
+    }
+}
 
 /// The lines of a chunk, which must each end with a newline, the last included, and not be empty.
 fn lines<'a>(
@@ -263,13 +276,16 @@ pub fn parse_entities(
             reason,
         };
 
-        let head: RawEntityHead = serde_json::from_slice(line).map_err(|e| {
-            invalid(if is_entity(line) {
-                e.to_string()
+        if !is_entity(line) {
+            // A log is the one other kind of record. Anything else is just invalid.
+            return Err(if serde_json::from_slice::<RawLog>(line).is_ok() {
+                wrong_kind(chunk, record, RecordKind::Entity, RecordKind::Log)
             } else {
-                "this is not an entity record".into()
-            })
-        })?;
+                invalid("this is not an entity record".into())
+            });
+        }
+        let head: RawEntityHead =
+            serde_json::from_slice(line).map_err(|e| invalid(e.to_string()))?;
         let prefix = format!(
             "{{\"entity\":{},\"blockNumber\":\"{:#x}\",\"transactionIndex\":\"{:#x}\",\"opIndex\":\"{:#x}\"",
             serde_json::to_string(&head.entity).map_err(|e| invalid(e.to_string()))?,
@@ -492,7 +508,14 @@ mod tests {
             with(r#""data":"0x1234""#, r#""data":"0x123""#),
             with(r#""data":"0x1234""#, r#""data":"0xABCD""#),
             with(r#""data":"#, r#""data": "#),
-            with("}", r#","entity":"railgun-operation"}"#),
+            // Five topics: one more than LOG4 can emit.
+            with(
+                &format!(r#""topics":["0x{}"]"#, "00".repeat(32)),
+                &format!(
+                    r#""topics":[{}]"#,
+                    vec![format!(r#""0x{}""#, "00".repeat(32)); 5].join(",")
+                ),
+            ),
         ] {
             assert!(
                 matches!(parse(&lines, 15..16), Err(SagaError::InvalidRecord { .. })),
@@ -502,17 +525,35 @@ mod tests {
     }
 
     #[test]
-    fn says_when_a_line_is_an_entity_record() {
+    fn says_when_a_record_is_of_the_other_kind() {
         let entity = r#"{"entity":"railgun-operation","blockNumber":"0xa","transactionIndex":"0x0","opIndex":"0x0"}"#;
         for line in [
             entity.to_string(),
             log(10, 0).replace('}', r#","entity":"x"}"#),
         ] {
-            let Err(SagaError::InvalidRecord { reason, .. }) = parse(&[line], 0..100) else {
-                panic!("not rejected");
-            };
-            assert_eq!(reason, ENTITY);
+            assert!(
+                matches!(
+                    parse(&[log(10, 0), line], 0..100),
+                    Err(SagaError::WrongRecordKind {
+                        record: 1,
+                        expected: RecordKind::Log,
+                        found: RecordKind::Entity,
+                        ..
+                    })
+                ),
+                "not rejected"
+            );
         }
+
+        assert!(matches!(
+            parse_entity_lines(&[log(10, 0)]),
+            Err(SagaError::WrongRecordKind {
+                record: 0,
+                expected: RecordKind::Entity,
+                found: RecordKind::Log,
+                ..
+            })
+        ));
     }
 
     fn entity(block: u64, tx: u64, op: u64, payload: &str) -> String {
@@ -566,7 +607,7 @@ mod tests {
             entity(10, 0, 0, r#","opIndex":"0x1""#),
             entity(10, 0, 0, r#","a": 1"#),
             entity(10, 0, 0, "").replace(':', ": "),
-            log(10, 0),
+            r#"{"blockNumber":"0xa"}"#.into(),
             entity(9, 0, 0, ""),
         ] {
             assert!(

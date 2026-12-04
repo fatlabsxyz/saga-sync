@@ -11,7 +11,7 @@ mod store;
 
 pub use chunk::{Entity, Log};
 pub use client::{EntityReader, LogReader, Reader, Record, SagaClient};
-pub use error::SagaError;
+pub use error::{RecordKind, SagaError};
 pub use manifest::{Chunk, Manifest, Stream};
 #[cfg(not(target_arch = "wasm32"))]
 pub use store::DiskStore;

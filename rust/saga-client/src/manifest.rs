@@ -1,4 +1,4 @@
-use std::{collections::HashMap, ops::Range};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 use alloy_primitives::{Address, B256};
 use serde::Deserialize;
@@ -12,10 +12,12 @@ use crate::{SagaError, quantity};
 #[derive(Debug, Clone)]
 pub struct Manifest {
     /// Streams are only parsed when asked for, so that a malformed one can't break the others.
-    streams: HashMap<String, Value>,
+    /// Shared, so that a cached manifest is cheap to hand out.
+    streams: Arc<HashMap<String, Value>>,
 }
 
-/// A stream whose chunks are known to be contiguous.
+/// A stream whose chunks are known to be in order and not to overlap, except for a hot head left
+/// over from a crash. There may be gaps between them: see [`Stream::gaps`].
 #[derive(Debug, Clone)]
 pub struct Stream {
     pub key: String,
@@ -99,7 +101,7 @@ impl Manifest {
 
         match raw.compression.as_deref() {
             None | Some("gzip" | "none") => Ok(Self {
-                streams: raw.available_protocols,
+                streams: Arc::new(raw.available_protocols),
             }),
             Some(other) => Err(SagaError::UnsupportedCompression(other.to_string())),
         }
@@ -176,24 +178,36 @@ impl Manifest {
             fields => return Err(invalid(format!("unsupported extraLogFields {fields:?}"))),
         };
 
-        let has_hot_head = raw.hot_head.is_some();
-        let chunks = raw
+        let mut chunks = raw
             .chunks
             .into_iter()
-            .chain(raw.hot_head)
             .map(Chunk::try_from)
             .collect::<Result<Vec<_>, _>>()
             .map_err(invalid)?;
-
+        // A gap is not an error until a read crosses it: see `check_covers`.
         if let Some(pair) = chunks
             .windows(2)
-            .find(|pair| pair[0].to_block != pair[1].from_block)
+            .find(|pair| pair[1].from_block < pair[0].to_block)
         {
             return Err(invalid(format!(
                 "a chunk ends at block {} but the next one starts at block {}",
                 pair[0].to_block, pair[1].from_block
             )));
         }
+
+        // After a crash between sealing a chunk and clearing the hot head, the hot head still
+        // holds blocks that the sealed chunks cover. The sealed chunks are authoritative for
+        // those blocks, so a hot head wholly inside them is ignored, and only the blocks after
+        // them are read from one that reaches further (see `chunks_in`).
+        let sealed_to = chunks.last().map(|chunk| chunk.to_block);
+        let hot_head = raw
+            .hot_head
+            .map(Chunk::try_from)
+            .transpose()
+            .map_err(invalid)?
+            .filter(|hot| sealed_to.is_none_or(|end| hot.to_block > end));
+        let has_hot_head = hot_head.is_some();
+        chunks.extend(hot_head);
 
         Ok(Stream {
             key: key.to_string(),
@@ -208,35 +222,82 @@ impl Manifest {
 }
 
 impl Stream {
-    /// The blocks this stream covers, or `None` if it has no chunks.
+    /// The optional fields every log of the stream carries (`extraLogFields`).
+    #[must_use]
+    pub fn extra_log_fields(&self) -> &'static [&'static str] {
+        if self.transaction_hashes {
+            &["transactionHash"]
+        } else {
+            &[]
+        }
+    }
+
+    /// The blocks from the start of the first chunk to the end of the last one, or `None` if the
+    /// stream has no chunks. Any [`gaps`](Self::gaps) are inside this range.
     #[must_use]
     pub fn blocks(&self) -> Option<Range<u64>> {
         Some(self.chunks.first()?.from_block..self.chunks.last()?.to_block)
     }
 
+    /// The blocks between the first and the last chunk that no chunk covers, in order. A
+    /// publication should have none, but a publisher may skip blocks it could not read. Reading a
+    /// range that crosses one is an error ([`SagaError::Gap`]), so get those blocks elsewhere.
+    #[must_use]
+    pub fn gaps(&self) -> Vec<Range<u64>> {
+        self.chunks
+            .windows(2)
+            .filter(|pair| pair[0].to_block < pair[1].from_block)
+            .map(|pair| pair[0].to_block..pair[1].from_block)
+            .collect()
+    }
+
     /// An empty range needs no coverage.
     pub(crate) fn check_covers(&self, range: &Range<u64>) -> Result<(), SagaError> {
-        let covered = range.is_empty()
-            || self
-                .blocks()
-                .is_some_and(|blocks| blocks.start <= range.start && range.end <= blocks.end);
-        if covered {
+        if range.is_empty() {
             return Ok(());
         }
-        Err(SagaError::NotCovered {
+        let within = self
+            .blocks()
+            .is_some_and(|blocks| blocks.start <= range.start && range.end <= blocks.end);
+        if !within {
+            return Err(SagaError::NotCovered {
+                stream: self.key.clone(),
+                from: range.start,
+                to: range.end,
+            });
+        }
+        let gaps: Vec<Range<u64>> = self
+            .gaps()
+            .into_iter()
+            .filter(|gap| gap.start < range.end && range.start < gap.end)
+            .collect();
+        if gaps.is_empty() {
+            return Ok(());
+        }
+        Err(SagaError::Gap {
             stream: self.key.clone(),
-            from: range.start,
-            to: range.end,
+            gaps,
         })
     }
 
     /// The chunks that overlap `range`, in order, and whether each one is the hot head.
+    ///
+    /// A hot head that overlaps the sealed chunks counts as starting where they end: the reader
+    /// moves past each chunk it reads, so the hot head's records for earlier blocks are dropped.
     pub(crate) fn chunks_in(&self, range: &Range<u64>) -> impl Iterator<Item = (&Chunk, bool)> {
         self.chunks
             .iter()
             .enumerate()
-            .filter(|(_, chunk)| chunk.from_block.max(range.start) < chunk.to_block.min(range.end))
-            .map(|(i, chunk)| (chunk, self.has_hot_head && i + 1 == self.chunks.len()))
+            .map(|(i, chunk)| {
+                let is_hot = self.has_hot_head && i + 1 == self.chunks.len();
+                let start = match i.checked_sub(1) {
+                    Some(previous) if is_hot => self.chunks[previous].to_block,
+                    _ => chunk.from_block,
+                };
+                (chunk, is_hot, start)
+            })
+            .filter(|(chunk, _, start)| (*start).max(range.start) < chunk.to_block.min(range.end))
+            .map(|(chunk, is_hot, _)| (chunk, is_hot))
     }
 
     /// Whether `other` is a later version of the same stream. Only the chunks may differ.
@@ -342,11 +403,63 @@ mod tests {
     }
 
     #[test]
-    fn rejects_gaps_overlaps_and_inverted_chunks() {
+    fn a_hot_head_starts_where_the_sealed_chunks_end() {
+        // Left over from a crash: the sealed chunks already cover part of the hot head.
+        let entry = json!({ "chunks": [chunk(10, 20), chunk(20, 30)], "hotHead": chunk(25, 35) });
+        let overlapping = stream(&entry).unwrap();
+        assert_eq!(overlapping.blocks(), Some(10..35));
+        let chunks = |range| {
+            overlapping
+                .chunks_in(&range)
+                .map(|(chunk, hot)| (chunk.from_block, hot))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(chunks(25..30), [(20, false)]);
+        assert_eq!(chunks(25..31), [(20, false), (25, true)]);
+        assert_eq!(chunks(30..35), [(25, true)]);
+
+        // One wholly inside the sealed chunks is ignored.
+        for hot in [chunk(20, 30), chunk(25, 28)] {
+            let covered =
+                stream(&json!({ "chunks": [chunk(10, 20), chunk(20, 30)], "hotHead": hot }))
+                    .unwrap();
+            assert_eq!(covered.blocks(), Some(10..30));
+            assert!(covered.chunks_in(&(0..100)).all(|(_, hot)| !hot));
+        }
+    }
+
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)] // Lists of gaps, not of blocks.
+    fn only_a_range_that_crosses_a_gap_is_refused() {
+        let entry = json!({
+            "chunks": [chunk(10, 20), chunk(25, 30), chunk(30, 40)],
+            "hotHead": chunk(45, 50),
+        });
+        let stream = stream(&entry).unwrap();
+        assert_eq!(stream.blocks(), Some(10..50));
+        assert_eq!(stream.gaps(), [20..25, 40..45]);
+
+        for range in [10..20, 25..40, 32..33, 45..50, 22..22] {
+            assert!(stream.check_covers(&range).is_ok(), "{range:?}");
+        }
+        let gaps = |range| match stream.check_covers(&range) {
+            Err(SagaError::Gap { gaps, .. }) => gaps,
+            other => panic!("{range:?}: {other:?}"),
+        };
+        assert_eq!(gaps(19..21), [20..25]);
+        assert_eq!(gaps(21..22), [20..25]);
+        assert_eq!(gaps(10..50), [20..25, 40..45]);
+        assert!(matches!(
+            stream.check_covers(&(10..51)),
+            Err(SagaError::NotCovered { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_overlaps_and_inverted_chunks() {
         for entry in [
-            json!({ "chunks": [chunk(10, 20), chunk(21, 30)] }),
             json!({ "chunks": [chunk(10, 20), chunk(19, 30)] }),
-            json!({ "chunks": [chunk(10, 20)], "hotHead": chunk(21, 30) }),
+            json!({ "chunks": [chunk(10, 20)], "hotHead": chunk(30, 20) }),
             json!({ "chunks": [chunk(20, 10)] }),
         ] {
             assert!(

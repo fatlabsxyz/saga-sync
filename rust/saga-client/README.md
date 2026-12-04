@@ -52,10 +52,18 @@ after a chunk is checked, so every chunk in the range is still downloaded.
 ## What is checked
 
 - Every chunk matches the sha256 digest in the manifest. Its logs are strictly ordered, inside the
-  chunk's block range, and in canonical form, byte for byte. `transactionHash` is present exactly
-  when the stream declares it in `extraLogFields`.
-- A stream's chunks have no gaps or overlaps. A range the stream does not fully cover is an error,
-  never a partial result.
+  chunk's block range, and in canonical form, byte for byte, with one to four topics. `transactionHash`
+  is present exactly when the stream declares it in `extraLogFields`; to require it, call
+  `LogReader::require_log_fields(&["transactionHash"])`, which fails before anything is downloaded
+  if the stream doesn't declare it. A record of the other kind (an entity record in a stream of
+  logs, or the reverse) is a `SagaError::WrongRecordKind`: it means the wrong stream was picked.
+- A stream's chunks don't overlap. The one exception is a hot head left over from a crash, which
+  still holds blocks the sealed chunks now cover: the sealed chunks are authoritative for those
+  blocks, so the hot head's records for them are dropped, and a hot head wholly inside them is not
+  downloaded at all.
+- A range the stream does not fully cover is an error, never a partial result. If the publisher
+  skipped blocks (`Stream::gaps`), a range that crosses them is a `SagaError::Gap`, which lists them
+  so they can be read from the chain instead; a range that doesn't cross them reads normally.
 - With `SagaClient::with_public_key`, the manifest must carry a valid signature from that key. Keys
   are Ed25519 (32 bytes) or secp256k1 (33 or 65 bytes); secp256k1 signatures cover
   `sha256(sha256(index.json))`. Call it again to pin more keys: a signature by any one of them is
@@ -70,6 +78,11 @@ stream's chain, addresses and topics are the ones they expect.
 A reader downloads up to four chunks at once (`SagaClient::with_concurrency`), but returns them in
 order. Verified chunks are kept in a small in-memory cache, keyed by digest, so reading a stream in several
 small ranges doesn't download the same chunk each time.
+
+`SagaClient::manifest` fetches the manifest on every call. With `SagaClient::with_manifest_ttl`, a
+verified manifest is reused for that long, and calls made while one is being fetched wait for it
+instead of fetching their own. A reader that finds its hot head replaced still fetches the latest
+manifest.
 
 ## Keeping chunks between runs
 

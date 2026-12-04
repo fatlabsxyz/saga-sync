@@ -74,6 +74,74 @@
       }
     },
     {
+      "name": "valid/hot-head-overlap",
+      "description": "A hot head left over from a crash overlaps the sealed chunks. The sealed chunks are authoritative for their blocks, so the hot head's records for them are dropped, not returned twice.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x2d3\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x87c7dd41ae8aebe0b153cf374bedd9e8c2e9dfa85c3991c1155171a4eab48573\"\n          }\n        }\n      ],\n      \"hotHead\": {\n        \"fromBlock\": \"0x18\",\n        \"toBlock\": \"0x30\",\n        \"file\": \"s-[0x18,0x30).hot.jsonl.gz\",\n        \"size\": \"0x2d3\",\n        \"digest\": {\n          \"type\": \"sha256\",\n          \"data\": \"0xb19183dfd0eaed2753768a2b13ecb0bbf1566cb43812ba56eabe08f707fdb220\"\n        }\n      }\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x1c\",\"logIndex\":\"0x0\"}\n"
+        },
+        "s-[0x18,0x30).hot.jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x1c\",\"logIndex\":\"0x0\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x2f\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x30"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ],
+          [
+            "0x1c",
+            "0x0"
+          ],
+          [
+            "0x2f",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "valid/hot-head-covered",
+      "description": "A hot head wholly inside the sealed chunks is ignored, and covers no further blocks.",
+      "files": {
+        "index.json": {
+          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x2d3\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0x87c7dd41ae8aebe0b153cf374bedd9e8c2e9dfa85c3991c1155171a4eab48573\"\n          }\n        }\n      ],\n      \"hotHead\": {\n        \"fromBlock\": \"0x18\",\n        \"toBlock\": \"0x20\",\n        \"file\": \"s-[0x18,0x20).hot.jsonl.gz\",\n        \"size\": \"0x175\",\n        \"digest\": {\n          \"type\": \"sha256\",\n          \"data\": \"0x02d6073dda211df1a7d38da5c12e4ac186084bbffb35ffc097aefcab80622a0c\"\n        }\n      }\n    }\n  }\n}\n"
+        },
+        "s-[0x10,0x20).jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x1c\",\"logIndex\":\"0x0\"}\n"
+        },
+        "s-[0x18,0x20).hot.jsonl.gz": {
+          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x1c\",\"logIndex\":\"0x0\"}\n"
+        }
+      },
+      "read": {
+        "stream": "s",
+        "fromBlock": "0x10",
+        "toBlock": "0x20"
+      },
+      "expect": {
+        "logs": [
+          [
+            "0x10",
+            "0x0"
+          ],
+          [
+            "0x1c",
+            "0x0"
+          ]
+        ]
+      }
+    },
+    {
       "name": "valid/only-hot-head",
       "description": "A stream with nothing sealed yet.",
       "files": {
@@ -1409,29 +1477,6 @@
           "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
         },
         "s-[0x18,0x30).jsonl.gz": {
-          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x2f\",\"logIndex\":\"0x0\"}\n"
-        }
-      },
-      "read": {
-        "stream": "s",
-        "fromBlock": "0x10",
-        "toBlock": "0x30"
-      },
-      "expect": {
-        "error": "stream"
-      }
-    },
-    {
-      "name": "stream/hot-head-overlap",
-      "description": "The hot head must start where the sealed chunks end, not inside them.",
-      "files": {
-        "index.json": {
-          "text": "{\n  \"version\": 1,\n  \"compression\": \"gzip\",\n  \"availableProtocols\": {\n    \"s\": {\n      \"protocol\": \"conformance\",\n      \"chainId\": \"0x1\",\n      \"trackedAddresses\": [\n        \"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\"\n      ],\n      \"trackedEventTopics\": [\n        \"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\"\n      ],\n      \"chunks\": [\n        {\n          \"fromBlock\": \"0x10\",\n          \"toBlock\": \"0x20\",\n          \"file\": \"s-[0x10,0x20).jsonl.gz\",\n          \"size\": \"0x175\",\n          \"digest\": {\n            \"type\": \"sha256\",\n            \"data\": \"0xb8e8ceec7d42ba3c3f6b2f0e664cb5b142fa90e3b617efac724b27f1571a0891\"\n          }\n        }\n      ],\n      \"hotHead\": {\n        \"fromBlock\": \"0x18\",\n        \"toBlock\": \"0x30\",\n        \"file\": \"s-[0x18,0x30).hot.jsonl.gz\",\n        \"size\": \"0x175\",\n        \"digest\": {\n          \"type\": \"sha256\",\n          \"data\": \"0xa46763127e34698fc99700d0f665fc9ef496ff92b48b13d8b2a1ff57c72a67f3\"\n        }\n      }\n    }\n  }\n}\n"
-        },
-        "s-[0x10,0x20).jsonl.gz": {
-          "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x10\",\"logIndex\":\"0x0\"}\n"
-        },
-        "s-[0x18,0x30).hot.jsonl.gz": {
           "jsonl": "{\"contractAddress\":\"0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"eventTopic\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"topics\":[\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"0xc3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\"],\"data\":\"0x1234\",\"blockNumber\":\"0x2f\",\"logIndex\":\"0x0\"}\n"
         }
       },
