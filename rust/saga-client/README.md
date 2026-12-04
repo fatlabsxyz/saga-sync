@@ -69,7 +69,32 @@ stream's chain, addresses and topics are the ones they expect.
 
 A reader downloads up to four chunks at once (`SagaClient::with_concurrency`), but returns them in
 order. Verified chunks are kept in a small in-memory cache, keyed by digest, so reading a stream in several
-small ranges doesn't download the same chunk each time. Nothing is written to disk.
+small ranges doesn't download the same chunk each time.
+
+## Keeping chunks between runs
+
+By default nothing is written to disk, so every run downloads every chunk it reads again. With
+`SagaClient::with_chunk_store`, sealed chunks are kept in a `ChunkStore` and downloaded only once;
+hot heads, which change every time the publisher runs, are always downloaded. `DiskStore` keeps them
+in a directory, one file per chunk. On wasm, implement `ChunkStore` over the browser storage your
+app already uses, such as `IndexedDB`.
+
+```rust,no_run
+# fn example() -> Result<(), Box<dyn std::error::Error>> {
+use saga_client::{DiskStore, SagaClient};
+
+let client = SagaClient::new("https://example.com/saga")?
+    .with_chunk_store(DiskStore::new("saga-chunks")?);
+# Ok(())
+# }
+```
+
+Chunks are stored as downloaded, usually compressed, and checked against the manifest again
+whenever they are read, so a store needn't be trusted: a bad entry is downloaded again and replaced,
+and a store that fails is skipped. `DiskStore` never deletes anything; all of the reference
+publisher's mainnet streams took 180 MiB in December 2026. Reading them all again from a warm store
+took about 12 s instead of about 17 s on a fast connection, since checking the data, not
+downloading it, takes most of the time.
 
 ## Entity records
 

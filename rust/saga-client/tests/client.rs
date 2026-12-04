@@ -9,9 +9,10 @@ use std::{
     time::Duration,
 };
 
+use alloy_primitives::B256;
 use ed25519_dalek::{Signer, SigningKey};
 use flate2::{Compression, write::GzEncoder};
-use saga_client::{LogReader, SagaClient, SagaError};
+use saga_client::{ChunkStore, LogReader, SagaClient, SagaError, StoreError};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -544,4 +545,105 @@ async fn retries_once_when_the_signature_is_for_another_manifest() {
     let manifest = pinned(&server, &key).manifest().await.unwrap();
     assert_eq!(manifest.stream("s").unwrap().chain_id, Some(2));
     assert_eq!(server.requests("index.json"), 2);
+}
+
+/// A chunk store in memory, shared by every clone. `failing` makes every call fail.
+#[derive(Clone, Default)]
+struct MemoryStore {
+    chunks: Arc<Mutex<HashMap<B256, Vec<u8>>>>,
+    failing: bool,
+}
+
+#[async_trait::async_trait]
+impl ChunkStore for MemoryStore {
+    async fn get(&self, digest: &B256) -> Result<Option<Vec<u8>>, StoreError> {
+        if self.failing {
+            return Err("unavailable".into());
+        }
+        Ok(self.chunks.lock().unwrap().get(digest).cloned())
+    }
+
+    async fn put(&self, digest: &B256, bytes: &[u8]) -> Result<(), StoreError> {
+        if self.failing {
+            return Err("unavailable".into());
+        }
+        self.chunks.lock().unwrap().insert(*digest, bytes.to_vec());
+        Ok(())
+    }
+}
+
+fn digest(chunk: &TestChunk) -> B256 {
+    chunk.entry["digest"]["data"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn stored_chunks_are_not_downloaded_again() {
+    let server = Server::start().await;
+    let a = chunk("a", 10, 20, &[10, 19]);
+    let b = chunk("b", 20, 30, &[20]);
+    let hot = chunk("hot", 30, 40, &[30]);
+    server.publish(&[&a, &b, &hot]);
+    server.set("index.json", [Reply::Body(manifest(&[&a, &b], Some(&hot)))]);
+    let store = MemoryStore::default();
+
+    let first = server.client().with_chunk_store(store.clone());
+    assert_eq!(read(&first, 10..40).await.unwrap(), [10, 19, 20, 30]);
+    // Sealed chunks are stored as downloaded; the hot head isn't stored.
+    {
+        let chunks = store.chunks.lock().unwrap();
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[&digest(&a)], a.gzip);
+        assert!(!chunks.contains_key(&digest(&hot)));
+    }
+
+    // A new client, as after a restart, only downloads the hot head.
+    let second = server.client().with_chunk_store(store.clone());
+    assert_eq!(read(&second, 10..40).await.unwrap(), [10, 19, 20, 30]);
+    assert_eq!(
+        (
+            server.requests("a"),
+            server.requests("b"),
+            server.requests("hot")
+        ),
+        (1, 1, 2)
+    );
+}
+
+#[tokio::test]
+async fn a_bad_stored_chunk_is_downloaded_again() {
+    let server = Server::start().await;
+    let a = chunk("a", 10, 20, &[10]);
+    server.publish(&[&a]);
+    server.set("index.json", [Reply::Body(manifest(&[&a], None))]);
+    let store = MemoryStore::default();
+    store
+        .chunks
+        .lock()
+        .unwrap()
+        .insert(digest(&a), b"tampered".to_vec());
+
+    let client = server.client().with_chunk_store(store.clone());
+    assert_eq!(read(&client, 10..20).await.unwrap(), [10]);
+    assert_eq!(server.requests("a"), 1);
+    // The good copy replaces the bad one.
+    assert_eq!(store.chunks.lock().unwrap()[&digest(&a)], a.gzip);
+}
+
+#[tokio::test]
+async fn a_failing_store_does_not_stop_a_read() {
+    let server = Server::start().await;
+    let a = chunk("a", 10, 20, &[10]);
+    server.publish(&[&a]);
+    server.set("index.json", [Reply::Body(manifest(&[&a], None))]);
+    let store = MemoryStore {
+        failing: true,
+        ..MemoryStore::default()
+    };
+
+    let client = server.client().with_chunk_store(store);
+    assert_eq!(read(&client, 10..20).await.unwrap(), [10]);
 }

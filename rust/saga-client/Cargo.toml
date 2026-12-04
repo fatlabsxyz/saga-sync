@@ -12,6 +12,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 alloy-primitives = { workspace = true, features = ["serde", "std"] }
+async-trait = { workspace = true }
 ed25519-dalek = { workspace = true }
 flate2 = { workspace = true }
 futures = { workspace = true }

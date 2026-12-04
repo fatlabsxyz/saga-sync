@@ -17,6 +17,7 @@ use crate::{
     chunk::{decode, parse_entities, parse_logs},
     error::is_missing,
     signature::{self, PublicKey},
+    store::ChunkStore,
 };
 
 const MANIFEST: &str = "index.json";
@@ -42,6 +43,7 @@ pub struct SagaClient {
     max_chunk_size: usize,
     concurrency: usize,
     cache: Mutex<ChunkCache>,
+    store: Option<Arc<dyn ChunkStore>>,
 }
 
 impl SagaClient {
@@ -63,6 +65,7 @@ impl SagaClient {
             max_chunk_size: DEFAULT_MAX_CHUNK_SIZE,
             concurrency: DEFAULT_CONCURRENCY,
             cache: Mutex::new(ChunkCache::new(DEFAULT_CACHE_SIZE)),
+            store: None,
         })
     }
 
@@ -105,6 +108,16 @@ impl SagaClient {
     #[must_use]
     pub fn with_concurrency(mut self, chunks: usize) -> Self {
         self.concurrency = chunks.max(1);
+        self
+    }
+
+    /// Keeps sealed chunks in `store` between runs, so that each is downloaded only once. Without
+    /// one, chunks are only cached in memory. See [`ChunkStore`], and [`DiskStore`] for a directory.
+    ///
+    /// [`DiskStore`]: crate::DiskStore
+    #[must_use]
+    pub fn with_chunk_store(mut self, store: impl ChunkStore + 'static) -> Self {
+        self.store = Some(Arc::new(store));
         self
     }
 
@@ -186,9 +199,29 @@ impl SagaClient {
         Manifest::parse(&manifest)
     }
 
-    async fn chunk(&self, chunk: &Chunk) -> Result<Arc<[u8]>, SagaError> {
+    /// A chunk's verified, uncompressed content: from memory, from the store, or downloaded.
+    async fn chunk(&self, chunk: &Chunk, is_hot: bool) -> Result<Arc<[u8]>, SagaError> {
         if let Some(content) = self.lock_cache().get(&chunk.digest) {
             return Ok(content);
+        }
+        // A hot head is replaced every time the publisher runs, so storing it is no use.
+        let store = self.store.as_deref().filter(|_| !is_hot);
+        if let Some(store) = store {
+            match store.get(&chunk.digest).await {
+                Ok(Some(bytes)) => match decode(chunk, bytes, self.max_chunk_size) {
+                    Ok(content) => {
+                        let content: Arc<[u8]> = content.into();
+                        self.lock_cache().insert(chunk.digest, content.clone());
+                        return Ok(content);
+                    }
+                    Err(e) => warn!(
+                        "Downloading {} again, the stored copy is bad: {e}",
+                        chunk.file
+                    ),
+                },
+                Ok(None) => {}
+                Err(e) => warn!("Could not read {} from the chunk store: {e}", chunk.file),
+            }
         }
         if chunk.size > self.max_chunk_size as u64 {
             return Err(SagaError::TooLarge {
@@ -200,7 +233,14 @@ impl SagaClient {
         let bytes = self
             .fetch(&chunk.file, self.max_chunk_size, self.timeout)
             .await?;
+        // Only a chunk that checks out is stored, as it was downloaded.
+        let stored = store.map(|_| bytes.clone());
         let content: Arc<[u8]> = decode(chunk, bytes, self.max_chunk_size)?.into();
+        if let (Some(store), Some(bytes)) = (store, stored)
+            && let Err(e) = store.put(&chunk.digest, &bytes).await
+        {
+            warn!("Could not save {} to the chunk store: {e}", chunk.file);
+        }
         self.lock_cache().insert(chunk.digest, content.clone());
         Ok(content)
     }
@@ -465,7 +505,7 @@ impl<R: Record> Reader<'_, R> {
                 Download {
                     chunk: chunk.clone(),
                     is_hot,
-                    content: self.client.chunk(chunk).await,
+                    content: self.client.chunk(chunk, is_hot).await,
                 }
             });
         join_all(downloads).await.into()
