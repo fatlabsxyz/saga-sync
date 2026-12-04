@@ -135,12 +135,25 @@ function chunkFile(c: ChunkSpec, stream = "s"): string {
   return `${stream}-[${hex(c.from)},${hex(c.to)})${c.hot ? ".hot" : ""}.jsonl.gz`;
 }
 
+// A chunk's `size` in the manifest. Readers only use it as a hint, so it need
+// not match the bytes a runner serves, but it must not depend on the machine:
+// zlib builds compress the same input differently (Node on macOS links the
+// system zlib, the official Linux builds bundle Chromium's), and a size taken
+// from gzipSync would make this file differ between a laptop and CI. This is
+// the length of a valid gzip file holding the content uncompressed, in stored
+// deflate blocks: a 10-byte header, 5 bytes per block of up to 65535 bytes (an
+// empty one for no content), the content, and an 8-byte trailer.
+function storedGzipSize(contentBytes: number): number {
+  const blocks = Math.max(1, Math.ceil(contentBytes / 65535));
+  return 10 + 5 * blocks + contentBytes + 8;
+}
+
 function chunkEntry(c: ChunkSpec, stream = "s"): Record<string, unknown> {
   return {
     fromBlock: hex(c.from),
     toBlock: hex(c.to),
     file: chunkFile(c, stream),
-    size: hex(gzipSync(Buffer.from(c.content)).length),
+    size: hex(storedGzipSize(Buffer.byteLength(c.content))),
     digest: { type: "sha256", data: c.digest ?? sha256Hex(new TextEncoder().encode(c.content)) },
   };
 }
