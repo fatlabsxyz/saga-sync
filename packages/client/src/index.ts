@@ -6,14 +6,21 @@
 // modules. HttpStore, the manifest schema, and signature verification come from
 // @saga-sync/core.
 
-export { Client } from "./client.js";
+export { Client, StreamRequestError } from "./client.js";
 export type { ClientOptions, StreamOptions, ProtocolSelector, StreamTarget } from "./client.js";
 export { HttpStore } from "@saga-sync/core";
 export type { Store } from "@saga-sync/core";
 
 // Read helpers and the errors a consumer handles.
 export { decodeAndVerify, fetchChunkFrom, ChunkNotFoundError } from "./fetch.js";
-export { verifyDigest, DigestMismatchError } from "./verify.js";
+export {
+  verifyDigest,
+  verifyStreamChunks,
+  parseCanonicalLines,
+  DigestMismatchError,
+  CanonicalFormError,
+  StreamFormError,
+} from "./verify.js";
 export type { ChunkExpectations } from "./verify.js";
 export { loadManifest } from "./manifest.js";
 export type { ChunkMeta, ManifestData, LoadManifestOptions } from "./manifest.js";
