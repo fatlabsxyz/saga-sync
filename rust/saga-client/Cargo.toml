@@ -5,7 +5,9 @@ edition = "2024"
 description = "Protocol-agnostic reader for saga-sync event streams"
 license.workspace = true
 repository.workspace = true
-publish = false
+readme = "README.md"
+keywords = ["saga-sync", "ethereum", "logs", "sync", "wasm"]
+categories = ["cryptography::cryptocurrencies", "wasm"]
 
 [lib]
 crate-type = ["rlib"]

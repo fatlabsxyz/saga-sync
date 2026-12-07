@@ -152,5 +152,13 @@ root), so the two readers accept and reject the same publications.
 
 ## License
 
-GPL-3.0-only. Parts come from [kohaku-rs](https://github.com/ethereum/kohaku-rs) under the MIT
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT),
+at your option. Parts come from [kohaku-rs](https://github.com/ethereum/kohaku-rs) under the MIT
 license; its notice is in `LICENSE-kohaku-rs`.
+
+The rest of saga-sync, including the TypeScript packages, is GPL-3.0-only; only this crate is
+dual-licensed.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
+this crate by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without
+any additional terms or conditions.
