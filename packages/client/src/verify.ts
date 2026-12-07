@@ -54,6 +54,139 @@ export class CanonicalFormError extends Error {
   }
 }
 
+// Thrown when a manifest or a stream's entry is malformed: its chunks are not
+// contiguous, a chunk's range or digest is invalid, or the manifest declares
+// something this client cannot read. Raised before any chunk is fetched.
+export class StreamFormError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StreamFormError";
+  }
+}
+
+const ADDRESS = /^0x[0-9a-f]{40}$/;
+const WORD = /^0x[0-9a-f]{64}$/;
+const DATA = /^0x(?:[0-9a-f]{2})*$/;
+// A quantity as SPEC §3.3 writes it: lower-case, minimal 0x-hex, no leading zeros.
+const QUANTITY = /^0x(?:0|[1-9a-f][0-9a-f]*)$/;
+
+// Check a stream's chunk list before reading it (SPEC §3.1): each chunk has a
+// valid range and sha256 digest, and the sealed chunks and the hot head follow
+// one another with no gap or overlap. Without this, an overlapping hot head
+// would yield its events twice.
+export function verifyStreamChunks(
+  protocolId: string,
+  sealed: ChunkMeta[],
+  hot: ChunkMeta | undefined,
+): void {
+  const invalid = (detail: string) => new StreamFormError(`stream "${protocolId}": ${detail}`);
+  const all = hot ? [...sealed, hot] : sealed;
+  let previous: ChunkMeta | undefined;
+  for (const chunk of all) {
+    if (!QUANTITY.test(chunk.fromBlock) || !QUANTITY.test(chunk.toBlock)) {
+      throw invalid(`${chunk.file} has a non-canonical range [${chunk.fromBlock}, ${chunk.toBlock})`);
+    }
+    if (BigInt(chunk.fromBlock) > BigInt(chunk.toBlock)) {
+      throw invalid(`${chunk.file} ends before it starts`);
+    }
+    if (typeof chunk.file !== "string" || chunk.file.length === 0) {
+      throw invalid(`a chunk has no file name`);
+    }
+    if (chunk.digest?.type !== "sha256" || !WORD.test(chunk.digest.data)) {
+      throw invalid(`${chunk.file} has an unsupported or malformed digest`);
+    }
+    // A hot head may start inside the sealed chunks: one left over from a crash
+    // between sealing and clearing it re-serves sealed blocks, and streamEvents
+    // drops its records for them. It must still not leave a gap.
+    const seamOk =
+      chunk === hot && previous ? BigInt(chunk.fromBlock) <= BigInt(previous.toBlock) : false;
+    if (previous && chunk.fromBlock !== previous.toBlock && !seamOk) {
+      throw invalid(
+        `${chunk.file} starts at ${chunk.fromBlock}, but the previous chunk ends at ${previous.toBlock}`,
+      );
+    }
+    previous = chunk;
+  }
+}
+
+// Parse a chunk's uncompressed JSONL, requiring the exact bytes SPEC §3.3 pins:
+// one compact JSON object per line, every line (the last included) ending in
+// "\n", lowercase hex, minimal quantities, and eventTopic = topics[0]. Comparing
+// each line to the re-serialized record also rules out whitespace, reordered or
+// duplicate keys. Field SET and order against the stream's declaration, and
+// ordering across records, are checked by verifyChunkEvents.
+export function parseCanonicalLines(meta: ChunkMeta, text: string): CanonicalRecord[] {
+  if (text.length === 0) return [];
+  if (!text.endsWith("\n")) {
+    throw new CanonicalFormError(meta, "the last line does not end with a newline");
+  }
+  return text
+    .slice(0, -1)
+    .split("\n")
+    .map((line, i) => {
+      const at = `line ${i + 1}`;
+      if (line.length === 0) throw new CanonicalFormError(meta, `${at} is empty`);
+      let record: CanonicalRecord;
+      try {
+        record = JSON.parse(line) as CanonicalRecord;
+      } catch (err) {
+        throw new CanonicalFormError(meta, `${at} is not JSON: ${(err as Error).message}`);
+      }
+      if (typeof record !== "object" || record === null || Array.isArray(record)) {
+        throw new CanonicalFormError(meta, `${at} is not a JSON object`);
+      }
+      const problem = isEntityRecord(record) ? entityProblem(record) : logProblem(record);
+      if (problem) throw new CanonicalFormError(meta, `${at}: ${problem}`);
+      if (JSON.stringify(record) !== line) {
+        throw new CanonicalFormError(meta, `${at} is not in canonical JSON form`);
+      }
+      return record;
+    });
+}
+
+function logProblem(record: CanonicalRecord): string | null {
+  const log = record as Partial<Record<string, unknown>>;
+  if (typeof log.contractAddress !== "string" || !ADDRESS.test(log.contractAddress)) {
+    return "contractAddress is not a lowercase 20-byte hex value";
+  }
+  if (typeof log.eventTopic !== "string" || !WORD.test(log.eventTopic)) {
+    return "eventTopic is not a lowercase 32-byte hex value";
+  }
+  const topics = log.topics;
+  if (!Array.isArray(topics) || !topics.every((t) => typeof t === "string" && WORD.test(t))) {
+    return "topics is not a list of lowercase 32-byte hex values";
+  }
+  if (topics[0] !== log.eventTopic) return "eventTopic is not the first topic";
+  if (typeof log.data !== "string" || !DATA.test(log.data)) return "data is not lowercase hex bytes";
+  if (typeof log.blockNumber !== "string" || !QUANTITY.test(log.blockNumber)) {
+    return "blockNumber is not a minimal hex quantity";
+  }
+  if (typeof log.logIndex !== "string" || !QUANTITY.test(log.logIndex)) {
+    return "logIndex is not a minimal hex quantity";
+  }
+  return null;
+}
+
+const ENTITY_FIELDS = ["entity", "blockNumber", "transactionIndex", "opIndex"];
+
+// Entity payloads are opaque to the spec; only the four fields every record
+// starts with are checked: present, first, in this order (SPEC §3.4), and the
+// ordering triple in minimal hex. A payload field that repeats one of them is
+// caught by the round-trip comparison, since JSON.parse keeps only the last.
+function entityProblem(record: CanonicalRecord): string | null {
+  const keys = Object.keys(record).slice(0, ENTITY_FIELDS.length);
+  if (keys.join(",") !== ENTITY_FIELDS.join(",")) {
+    return `does not start with ${ENTITY_FIELDS.join(", ")}`;
+  }
+  for (const field of ["blockNumber", "transactionIndex", "opIndex"] as const) {
+    const value = (record as Record<string, unknown>)[field];
+    if (typeof value !== "string" || !QUANTITY.test(value)) {
+      return `${field} is not a minimal hex quantity`;
+    }
+  }
+  return null;
+}
+
 // A record's position in the total order. Logs sort by (blockNumber, logIndex);
 // indexer-derived entities by (blockNumber, transactionIndex, opIndex) — both are
 // chain coordinates, so the two schemes are the same idea at different
@@ -88,8 +221,6 @@ export type ChunkExpectations = {
 };
 
 const TX_HASH = /^0x[0-9a-f]{64}$/;
-// A quantity as SPEC §3.3 writes it: lower-case, minimal 0x-hex, no leading zeros.
-const QUANTITY = /^0x(0|[1-9a-f][0-9a-f]*)$/;
 
 // The quantities a record is ordered by. A position inside a block (log index,
 // transaction index, op index) is also kept within Number.MAX_SAFE_INTEGER, so a

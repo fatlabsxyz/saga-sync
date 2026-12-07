@@ -93,11 +93,23 @@ are separate buckets), so it mostly guards against pointing at the wrong one.
 Resolution **throws** if the address matches no stream, or more than one — a
 selector must name exactly one stream (pass an explicit id to disambiguate).
 Combining a selector with `opts.addresses` also throws (the address is the
-selector).
+selector). These, a stream id the manifest doesn't have, and an `addresses` or
+`eventTopics` filter value the stream doesn't track all throw
+`StreamRequestError`: the fix is in the request, not the publication.
 
 ## Verification model
 
 Everything the client serves is verified — **cache hits included**:
+
+- **`verifyStreamChunks`** runs before any chunk is fetched: every chunk has a
+  canonical range and a sha256 digest, and the sealed chunks and the hot head
+  follow one another with no gap or overlap. A violation, an unknown
+  `extraLogFields` entry, or a manifest compression other than gzip throws
+  `StreamFormError`.
+- **`parseCanonicalLines`** requires each chunk line to be exactly its canonical
+  bytes (SPEC §3.3): compact JSON, lowercase hex, minimal quantities,
+  `eventTopic` equal to `topics[0]`, and a newline after every line. Anything
+  else throws `CanonicalFormError`.
 
 - **`verifyDigest(meta, bytes)`** recomputes the sha256 of a chunk's uncompressed
   JSONL and compares it to the manifest entry; a mismatch throws

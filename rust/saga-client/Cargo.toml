@@ -1,0 +1,40 @@
+[package]
+name = "saga-client"
+version = "0.0.1"
+edition = "2024"
+description = "Protocol-agnostic reader for saga-sync event streams"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["saga-sync", "ethereum", "logs", "sync", "wasm"]
+categories = ["cryptography::cryptocurrencies", "wasm"]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+alloy-primitives = { workspace = true, features = ["serde", "std"] }
+async-trait = { workspace = true }
+ed25519-dalek = { workspace = true }
+flate2 = { workspace = true }
+futures = { workspace = true }
+hex = { workspace = true }
+k256 = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+web-time = { workspace = true }
+
+# k256 brings rand_core, and ed25519-dalek's `std` then turns on getrandom, which needs its `js`
+# backend in the browser. Verifying signatures never draws randomness.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "time"] }
+
+[lints]
+workspace = true

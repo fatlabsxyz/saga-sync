@@ -218,16 +218,20 @@ The client library is a thin layer responsible for downloading, validating, and 
 
 1. **Fetch the manifest** from the known base URL.
 2. **Diff against local state.** Compare locally stored chunks (by digest) against the manifest's chunk list. Determine which chunks need to be downloaded.
-3. **Download missing sealed chunks.** These are immutable and can be cached indefinitely.
-4. **Download (or re-download) the hot head.** The hot head may have changed since the last sync. Always re-fetch it.
-5. **Validate each downloaded chunk:**
+3. **Check the stream's chunk list** before downloading: every chunk has a valid range and a `sha256` digest, and the sealed chunks and the hot head follow one another with no gap or overlap (§3.1). Reject the stream otherwise.
+4. **Download missing sealed chunks.** These are immutable and can be cached indefinitely.
+5. **Download (or re-download) the hot head.** The hot head may have changed since the last sync. Always re-fetch it.
+6. **Validate each downloaded chunk:**
    - Decompress if needed.
    - Compute SHA-256 digest over the uncompressed content.
    - Compare against the manifest's `digest` field. Reject on mismatch.
    - Verify event ordering within the chunk: strictly ascending by `(blockNumber, logIndex)`.
    - Verify every event's `blockNumber` falls within the chunk's `[fromBlock, toBlock)` range from the manifest.
    - Verify every ordering quantity (`blockNumber`, `logIndex`; `transactionIndex`, `opIndex` for entity records) is minimal lowercase hex per §3.3, and that the in-block ones are at most 2^53 − 1, so a JavaScript consumer can hold them as numbers.
-6. **Hand validated event data to the application** for protocol-specific state reconstruction.
+   - Verify every line is in canonical form (§3.3): exactly the record's canonical bytes, with the stream's declared `extraLogFields` and nothing else, and a newline after every line.
+7. **Hand validated event data to the application** for protocol-specific state reconstruction.
+
+The repository's `conformance/log-streams.json` lists publications a reader must accept or reject; both reference readers run it.
 
 ### 5.2 What the Client Does NOT Do
 
@@ -353,7 +357,7 @@ The manifest is the trust root: clients rely on it to discover chunks and their 
 ### 9.1 Scheme (implemented)
 
 - **Detached signatures.** Computed over the exact `index.json` bytes. Signing the manifest transitively authenticates every chunk, since each chunk's digest is in the manifest; there are no per-chunk signatures.
-- **Algorithms.** **Ed25519** (raw 32-byte keys) is the baseline: isomorphic across Node and browsers, and consistent with the SHA-256 digests used elsewhere. **secp256k1** (ECDSA) is also defined, for consumers whose key material is Ethereum-shaped — 33-byte compressed public keys (65-byte uncompressed accepted on verify) and 64-byte compact `r‖s` signatures. Because ECDSA signs a digest rather than a message, a secp256k1 signature is over **`sha256(index.json bytes)`**; Ed25519 signs the bytes directly.
+- **Algorithms.** **Ed25519** (raw 32-byte keys) is the baseline: isomorphic across Node and browsers, and consistent with the SHA-256 digests used elsewhere. **secp256k1** (ECDSA) is also defined, for consumers whose key material is Ethereum-shaped — 33-byte compressed public keys (65-byte uncompressed accepted on verify) and 64-byte compact `r‖s` signatures. Because ECDSA signs a digest rather than a message, a secp256k1 signature is over **`sha256(sha256(index.json bytes))`** — SHA-256 applied twice, as the reference producer has always signed (its signing library hashed the single digest again); Ed25519 signs the bytes directly. Signatures are low-S.
 - **Two published objects.**
   - **`index.json.sigs`** — the signature envelope, and the form new implementations should write and prefer to read:
     ```json

@@ -29,3 +29,6 @@ CLAUDE.md
 privacy-pools-all-config.json
 pp-all-chunks/
 tornado-cash-config.json
+
+# Rust build output
+rust/target/

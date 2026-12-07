@@ -6,6 +6,7 @@ import {
   parseSignatureEnvelope,
   verifyManifestSignatures,
 } from "@saga-sync/core";
+import { StreamFormError } from "./verify.js";
 
 // The client's view of a published manifest. Re-uses the publisher-side
 // `Manifest` class for parsing + validation so the shape is defined in exactly
@@ -55,7 +56,22 @@ export async function loadManifest(
     }
     verifyManifestSignatures(raw, parseSignatureEnvelope(sig), publicKeys);
   }
+  // fromRaw re-stamps `compression` (it is the publisher's parser), so the
+  // declared codec is read here. Chunks are always gunzipped, so anything other
+  // than gzip — including the spec's "none" — cannot be read by this client.
+  const compression = declaredCompression(raw);
+  if (compression !== undefined && compression !== "gzip") {
+    throw new StreamFormError(`manifest declares unsupported chunk compression "${compression}"`);
+  }
   return PublisherManifest.fromRaw(store, key, raw);
+}
+
+function declaredCompression(raw: Uint8Array): unknown {
+  try {
+    return (JSON.parse(new TextDecoder().decode(raw)) as { compression?: unknown }).compression;
+  } catch {
+    return undefined; // fromRaw reports the parse error
+  }
 }
 
 // Pure helper: filter a protocol's sealed chunks down to those overlapping

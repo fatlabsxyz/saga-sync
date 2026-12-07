@@ -10,6 +10,8 @@ The reference implementation is a pnpm workspace of three packages, each with it
 - **[`@saga-sync/client`](packages/client)** — the consumer library + CLI: fetch, verify, and stream published state.
 - **[`@saga-sync/core`](packages/core)** — the shared kernel: manifest schema, crypto, and the `Store` abstraction.
 
+There is also a Rust reader for log streams, [`saga-client`](rust/saga-client), in its own Cargo workspace under `rust/`. It is not on crates.io yet.
+
 [ARCHITECTURE.md](ARCHITECTURE.md) is the cross-package map (how the stages fit and where to read next); [DEPLOY.md](DEPLOY.md) covers running the producer on GCP.
 
 ## Index file
