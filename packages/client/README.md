@@ -56,10 +56,25 @@ for await (const e of client.streamEvents(id)) all.push(e);
 
 `streamEvents(id, opts)` accepts:
 
-- **`from` / `to`** — restrict to a block range (`[from, to)`); only overlapping
-  chunks are fetched.
+- **`fromBlock` / `toBlock`** — restrict to a half-open block window
+  (`[fromBlock, toBlock)`). Only overlapping chunks are fetched, and the window
+  is enforced per event: records of a straddling chunk outside the range are
+  never emitted. If the publication has a **hole** inside the window (a gap
+  between sealed chunks, or between the last sealed chunk and the hot head),
+  `streamEvents` throws **`StreamGapError`** before fetching anything; its
+  `gaps` lists the missing half-open ranges so you can fill them from the chain.
+  A window wholly inside covered data streams normally.
 - **`addresses`** — keep only events from these contract addresses.
 - **`eventTopics`** — keep only these event `topic0`s (event types).
+- **`kind`** — `'log'` or `'entity'`: assert the stream's record kind and narrow
+  the yielded type (see [Logs and entity records](#logs-and-entity-records)).
+- **`requireLogFields`** — optional log fields you need on every record, e.g.
+  `["transactionHash"]`. Checked against the stream's declared `extraLogFields`
+  before any chunk is fetched; an undeclared field throws
+  **`MissingLogFieldsError`** (`protocolId`, `missing`, `declared`), typically
+  because you pointed at the root publication instead of `/v2`. With
+  `kind: "log"` the yielded type marks the fields as present (`LogWith<F>`), so
+  `e.transactionHash` needs no check.
 
 `addresses`/`eventTopics` are validated against the manifest's `trackedAddresses` /
 `trackedEventTopics` and **throw** if you ask for something the stream doesn't track
@@ -67,7 +82,7 @@ for await (const e of client.streamEvents(id)) all.push(e);
 
 ```ts
 for await (const e of client.streamEvents(id, {
-  from: "0x8b1d26",
+  fromBlock: 0x8b1d26n,
   eventTopics: ["0xa945e51e…"], // Deposit only
 })) { … }
 ```
@@ -108,7 +123,9 @@ Everything the client serves is verified — **cache hits included**:
   `(blockNumber, transactionIndex, opIndex)`), every one of those quantities a
   minimal lower-case `0x`-hex string, with the in-block ones (`logIndex`,
   `transactionIndex`, `opIndex`) within `Number.MAX_SAFE_INTEGER`, and no chunk
-  mixing the two kinds; violations throw `CanonicalFormError`. Given the stream's expectations (which
+  mixing the two kinds. Every log's byte strings are checked too: a 20-byte
+  `contractAddress`, 1 to 4 32-byte `topics`, whole-byte `data`, all lower-case
+  `0x`-hex, and `eventTopic === topics[0]`. Violations throw `CanonicalFormError`. Given the stream's expectations (which
   `streamEvents` always passes), it also checks every log carries exactly the
   base six fields plus the stream's declared `extraLogFields`, in order — so a
   `/v2` stream's `transactionHash` is guaranteed present and well-formed.
@@ -167,7 +184,17 @@ for await (const record of client.streamEvents(id)) {
 
 A stream carries **one kind**, never a mix — the client rejects a chunk that
 interleaves them. So in practice you know which you are getting from the stream id,
-and the check above is a type-level narrowing rather than a per-record branch. The
+and the check above is a type-level narrowing rather than a per-record branch.
+
+When you know which kind you want, pass **`kind`** instead of narrowing by hand:
+`streamEvents(id, { kind: "log" })` yields `CanonicalEvent`,
+`{ kind: "entity" }` yields `CanonicalEntity`. A record of the other kind in any
+fetched chunk, in the window or not, throws **`RecordKindError`** (carrying
+`protocolId`, `expected` and `found`), so pointing a consumer at the wrong stream
+fails loudly instead of yielding an empty history. The manifest does not declare
+a stream's kind, so this surfaces on the first chunk rather than up front.
+`kind: "entity"` with an address selector, `addresses` or `eventTopics` throws
+immediately: those are log fields, so no entity could ever match. The
 manifest's `protocolMetadata.source` tells you the provenance: absent or `"rpc"`
 means chain-derived and independently checkable; anything else means the records
 were mirrored from that source and are only as good as it is.
@@ -175,11 +202,19 @@ were mirrored from that source and are only as good as it is.
 ## Library API
 
 - **`Client`** — `streamEvents(target, opts?)` (merged sealed chunks then the hot
-  head, sealed fetched with a bounded-concurrency sliding window and optionally
-  cached to a local `Store`). `target` is a protocol id **or** a
+  head — hot-head records a sealed chunk already covers, left by a producer
+  crash, are skipped rather than emitted twice — sealed fetched with a bounded-concurrency sliding window and optionally
+  cached to a local `Store`). If the hot head named by the snapshot is gone (the
+  producer replaced it since), the stream re-fetches the manifest once,
+  bypassing `manifestTtlMs`, and resumes where the sealed chunks left off,
+  never past the original snapshot's coverage; if the fresh manifest can't
+  finish it (the CDN still serves the old one), `ChunkNotFoundError` is thrown. `target` is a protocol id **or** a
   `{ address, chainId? }` selector. `resolveProtocolId(selector)` resolves a
-  selector to an id without streaming; `listProtocols(prefix?)` enumerates ids;
-  plus manifest inspection helpers.
+  selector to an id without streaming; `coverage(target)` answers a stream's
+  covered range `{ firstCoveredBlock, lastCoveredBlock }` (inclusive start,
+  exclusive end); `listProtocols(prefix?)` enumerates ids. Set
+  `manifestTtlMs` to let a coverage + stream round share one verified manifest
+  snapshot — and one `index.json` fetch — instead of competing ones.
 - **`loadManifest(store, key, { publicKey? })`** — one fetch; verifies the signature
   when a key is supplied. Re-uses core's `Manifest` so the shape is defined once.
 - **`decodeAndVerify` / `fetchChunkFrom(store, meta)`** — the fetch→gunzip→verify→

@@ -60,8 +60,9 @@ export async function loadManifest(
 
 // Pure helper: filter a protocol's sealed chunks down to those overlapping
 // the requested half-open [fromBlock, toBlock) window. Skip is by chunk range
-// only — straddling chunks yield all their events (the caller does any per-
-// event filtering).
+// only — straddling chunks yield all their events, and streamEvents drops the
+// out-of-window ones at emit (fetchChunk returns them raw: a single-chunk
+// fetch has no window contract of its own).
 export function selectSealedChunks(
   chunks: ChunkMeta[],
   filter: { fromBlock?: bigint; toBlock?: bigint } = {},

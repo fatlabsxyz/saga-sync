@@ -76,9 +76,13 @@ What gets created:
 
 Re-running with no chain advance is a no-op: the start block is derived from
 `max(hotHead.toBlock, lastSealed.toBlock)` and the protocol is skipped when
-there's nothing new. The previous hot-head file is deleted after the manifest is
-updated (its URL changes each time the range advances, so every URL stays
-immutable and CDN-cacheable).
+there's nothing new. A hot-head file's URL changes each time the range
+advances, so every URL stays immutable and CDN-cacheable. The superseded file is
+**not** deleted in the run that supersedes it: readers can still hold the
+previous manifest (CDN `max-age=30`, client `manifestTtlMs`), which names it.
+Each run instead starts by sweeping the protocol's hot-head files that the
+published manifest no longer references, so a file outlives its last reference
+by a full run interval.
 
 ### Cron entry (daily)
 
@@ -442,8 +446,9 @@ These are what make two independent scrapers produce byte-identical chunks (see
    chunk.
 9. **Range-derived, immutable URLs** — every chunk/hot-head file is named
    `${protocolId}-[${fromBlock},${toBlock})…`, so a URL's bytes never change. When a
-   hot head advances, a new file is written and the old one deleted; only the
-   manifest pointer is mutable.
+   hot head advances, a new file is written; the old one is deleted by the next
+   run's sweep, once no cached manifest can still name it. Only the manifest
+   pointer is mutable.
 10. **Single-writer lock** — the orchestrator holds `.orchestrator.lock` (`O_EXCL` +
     pid, stale-pid recovery). A second instance exits quietly.
 
@@ -477,9 +482,10 @@ bucket; consumers read the same objects over plain HTTP.
 
 Operational notes: the lockfile is filesystem-only — for a `gs://` target it
 defaults to the cwd (`--lock-dir` to override), and in a stateless container
-single-execution scheduling is the real single-writer guard. Hot-head objects
-orphan as their range advances; a GCS Object Lifecycle rule (delete
-`*.hot.jsonl.gz` after N days) cleans them up. The bucket is public-read —
+single-execution scheduling is the real single-writer guard. Superseded hot-head
+objects are swept by the next run (see "Range-derived, immutable URLs"), so no
+lifecycle rule is needed; if you add one anyway, keep N well above the run
+interval, since the live hot head is as old as the last run. The bucket is public-read —
 integrity comes from the sha256 digests, not access control.
 
 The full cloud runbook (Cloud Run Job, Cloud Scheduler, Secret Manager, Cloud CDN)

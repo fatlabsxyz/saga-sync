@@ -227,6 +227,7 @@ The client library is a thin layer responsible for downloading, validating, and 
    - Verify event ordering within the chunk: strictly ascending by `(blockNumber, logIndex)`.
    - Verify every event's `blockNumber` falls within the chunk's `[fromBlock, toBlock)` range from the manifest.
    - Verify every ordering quantity (`blockNumber`, `logIndex`; `transactionIndex`, `opIndex` for entity records) is minimal lowercase hex per §3.3, and that the in-block ones are at most 2^53 − 1, so a JavaScript consumer can hold them as numbers.
+   - Verify every log's byte strings per §3.3: `contractAddress` is 20 bytes, `topics` holds 1 to 4 entries of 32 bytes each, `data` is whole bytes, all lowercase `0x`-hex, and `eventTopic` equals `topics[0]`.
 6. **Hand validated event data to the application** for protocol-specific state reconstruction.
 
 ### 5.2 What the Client Does NOT Do
@@ -280,6 +281,8 @@ When publishing new data, the scraper MUST follow this order:
 This prevents clients from encountering a manifest that references chunks that don't exist yet. The manifest is the atomic commit point -- once it's updated, the new state is live.
 
 If the scraper crashes between steps 1 and 3, orphaned chunk files may exist. These are harmless (unreferenced) and can be cleaned up periodically.
+
+A file the new manifest no longer references (a superseded hot head) MUST NOT be deleted at commit time. Readers may still hold the previous manifest — from a CDN cache or their own — and fetch the files it names; deleting them turns those reads into missing-chunk failures. A scraper MUST keep such a file until every cached copy of a manifest that references it has expired, e.g. by sweeping unreferenced files at the start of the next run.
 
 ## 7. Compression and Integrity
 

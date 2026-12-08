@@ -1,11 +1,13 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, expectTypeOf, beforeEach, vi } from "vitest";
 import { gzipSync } from "node:zlib";
-import type { CanonicalEvent } from "@saga-sync/core";
+import type { CanonicalEvent, CanonicalEntity, CanonicalRecord } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
 import { ChunkArchive } from "@saga-sync/producer";
 import { Manifest } from "@saga-sync/core";
-import { Client } from "./client.js";
+import { Client, NotPublishedError, AmbiguousStreamError, StreamGapError, RecordKindError, MissingLogFieldsError } from "./client.js";
+import type { StreamOptions, StreamTarget, LogWith } from "./client.js";
 import { DigestMismatchError } from "./verify.js";
+import { ChunkNotFoundError } from "./fetch.js";
 import {
   generateKeyPair,
   signManifest,
@@ -142,6 +144,19 @@ describe("Client", () => {
     expect(chunkGets).toHaveLength(1);
   });
 
+  it("drops straddling-chunk events outside the window, sealed and hot", async () => {
+    await publish(
+      source,
+      [{ from: 0n, to: 10n, events: [event(2n), event(8n)] }],
+      { from: 10n, to: 20n, events: [event(12n), event(18n)] },
+    );
+    const client = new Client({ source });
+    // Half-open [8, 12): the straddling sealed chunk keeps 0x8 and sheds 0x2;
+    // the straddling hot head contributes nothing (0xc is the exclusive end).
+    const got = await collect(client.streamEvents(PID, { fromBlock: 8n, toBlock: 12n }));
+    expect(got.map((e) => e.blockNumber)).toEqual(["0x8"]);
+  });
+
   it("cache: second run reads sealed chunks from cache, re-fetches the hot head", async () => {
     await publish(
       source,
@@ -193,6 +208,379 @@ describe("Client", () => {
 
   it("rejects a non-positive concurrency", () => {
     expect(() => new Client({ source, concurrency: 0 })).toThrow(/concurrency/);
+  });
+
+  it("rejects an invalid manifestTtlMs", () => {
+    expect(() => new Client({ source, manifestTtlMs: -1 })).toThrow(/ttlMs/);
+  });
+
+  describe("streamEvents gap guard", () => {
+    // Seal chunk [from,to) with a single event, appending it as given —
+    // arbitrary ranges stage a non-contiguous publication.
+    async function sealChunk(from: bigint, to: bigint): Promise<void> {
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      const meta = await archive.seal(PID, [event(from)], { from, to });
+      await manifest.appendChunk(PID, meta);
+      await manifest.flush();
+    }
+
+    it("throws StreamGapError when the sealed chain has a hole in the window", async () => {
+      await sealChunk(1n, 2n);
+      await sealChunk(5n, 6n); // [2,5) never published
+      const client = new Client({ source });
+      await expect(collect(client.streamEvents(PID))).rejects.toThrow(StreamGapError);
+      await expect(collect(client.streamEvents(PID))).rejects.toThrow(/\[0x2,0x5\)/);
+    });
+
+    it("a window fully inside a covered range still streams past a distant gap", async () => {
+      await sealChunk(1n, 2n);
+      await sealChunk(5n, 6n);
+      const client = new Client({ source });
+      const got = await collect(client.streamEvents(PID, { fromBlock: 1n, toBlock: 2n }));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1"]);
+    });
+
+    it("throws on a non-adjacent sealed-to-hot seam", async () => {
+      await sealChunk(1n, 2n);
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      const hot = await archive.writeHotHead(PID, [event(9n)], { from: 9n, to: 10n });
+      await manifest.setHotHead(PID, hot);
+      await manifest.flush();
+      const client = new Client({ source });
+      await expect(collect(client.streamEvents(PID))).rejects.toThrow(/\[0x2,0x9\)/);
+    });
+
+  });
+
+  describe("post-crash sealed/hot overlap", () => {
+    // The producer sealed [1,9) but crashed before clearing the hot head
+    // [5,10), so blocks 5..8 are served twice. Not a gap, and not duplicated:
+    // sealed is authoritative, the hot head contributes only blocks >= 9.
+    beforeEach(async () => {
+      await publish(
+        source,
+        [{ from: 1n, to: 9n, events: [event(1n), event(5n), event(8n)] }],
+        { from: 5n, to: 10n, events: [event(5n), event(8n), event(9n)] },
+      );
+    });
+
+    it("emits each overlapped record once, from the sealed chunk", async () => {
+      const got = await collect(new Client({ source }).streamEvents(PID));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x5", "0x8", "0x9"]);
+    });
+
+    it("dedupes inside a window that straddles the seam", async () => {
+      const got = await collect(
+        new Client({ source }).streamEvents(PID, { fromBlock: 6n, toBlock: 10n }),
+      );
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x8", "0x9"]);
+    });
+
+    it("does not fetch the hot head for a window that ends inside sealed coverage", async () => {
+      // Window [1,9) ends at sealedTo: every in-window hot record would be skipped.
+      source.getCalls = [];
+      const got = await collect(new Client({ source }).streamEvents(PID, { toBlock: 9n }));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x5", "0x8"]);
+      expect(source.getCalls.filter((k) => k.includes(".hot."))).toEqual([]);
+    });
+
+    it("does not fetch a hot head wholly inside sealed coverage", async () => {
+      // Seal [9,12) on top: the hot head [5,10) is now entirely covered.
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      await manifest.appendChunk(PID, await archive.seal(PID, [event(9n)], { from: 9n, to: 12n }));
+      await manifest.flush();
+      source.getCalls = [];
+      const got = await collect(new Client({ source }).streamEvents(PID));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x5", "0x8", "0x9"]);
+      expect(source.getCalls.filter((k) => k.includes(".hot."))).toEqual([]);
+    });
+  });
+
+  describe("kind (record-kind assertion)", () => {
+    const ENTITY_PID = "railgun-1-ops";
+    const op = (block: bigint): CanonicalEntity => ({
+      entity: "railgun-operation",
+      blockNumber: `0x${block.toString(16)}`,
+      transactionIndex: "0x0",
+      opIndex: "0x0",
+    });
+    // Seal one chunk per range (and an optional hot head) for any record kind.
+    async function publishRecords(
+      id: string,
+      sealed: { from: bigint; to: bigint; records: CanonicalRecord[] }[],
+      hot?: { from: bigint; to: bigint; records: CanonicalRecord[] },
+    ): Promise<void> {
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      for (const r of sealed) {
+        await manifest.appendChunk(id, await archive.seal(id, r.records, { from: r.from, to: r.to }));
+      }
+      if (hot) {
+        await manifest.setHotHead(id, await archive.writeHotHead(id, hot.records, { from: hot.from, to: hot.to }));
+      }
+      await manifest.flush();
+    }
+    async function caught(it: AsyncIterable<unknown>): Promise<unknown> {
+      try {
+        for await (const _ of it) void _;
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    }
+
+    it("kind 'log' yields a log stream, typed as CanonicalEvent", async () => {
+      await publish(source, [{ from: 1n, to: 3n, events: [event(1n), event(2n)] }]);
+      const out: CanonicalEvent[] = [];
+      for await (const e of new Client({ source }).streamEvents(PID, { kind: "log" })) {
+        expectTypeOf(e).toEqualTypeOf<CanonicalEvent>();
+        out.push(e);
+      }
+      expect(out.map((e) => e.blockNumber)).toEqual(["0x1", "0x2"]);
+    });
+
+    it("kind 'entity' yields an entity stream, typed as CanonicalEntity", async () => {
+      await publishRecords(ENTITY_PID, [{ from: 1n, to: 3n, records: [op(1n), op(2n)] }]);
+      const out: CanonicalEntity[] = [];
+      for await (const e of new Client({ source }).streamEvents(ENTITY_PID, { kind: "entity" })) {
+        expectTypeOf(e).toEqualTypeOf<CanonicalEntity>();
+        out.push(e);
+      }
+      expect(out.map((e) => e.entity)).toEqual(["railgun-operation", "railgun-operation"]);
+    });
+
+    it("kind 'log' throws RecordKindError on an entity stream", async () => {
+      await publishRecords(ENTITY_PID, [{ from: 1n, to: 3n, records: [op(1n)] }]);
+      const err = await caught(new Client({ source }).streamEvents(ENTITY_PID, { kind: "log" }));
+      expect(err).toBeInstanceOf(RecordKindError);
+      expect(err).toMatchObject({ protocolId: ENTITY_PID, expected: "log", found: "railgun-operation" });
+    });
+
+    it("kind 'entity' throws RecordKindError on a log stream", async () => {
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      const err = await caught(new Client({ source }).streamEvents(PID, { kind: "entity" }));
+      expect(err).toBeInstanceOf(RecordKindError);
+      expect(err).toMatchObject({ protocolId: PID, expected: "entity", found: "log" });
+    });
+
+    it("throws on a wrong-kind record outside the window, which the window would hide", async () => {
+      // The chunk [1,10) is fetched for the window [5,10); its entity at block 1
+      // is out of window but still proves the stream is the wrong kind.
+      await publishRecords(ENTITY_PID, [{ from: 1n, to: 10n, records: [op(1n)] }]);
+      const err = await caught(
+        new Client({ source }).streamEvents(ENTITY_PID, { kind: "log", fromBlock: 5n }),
+      );
+      expect(err).toBeInstanceOf(RecordKindError);
+    });
+
+    it("throws on a wrong-kind record in the hot head", async () => {
+      await publishRecords(ENTITY_PID, [], { from: 1n, to: 3n, records: [op(1n)] });
+      const err = await caught(new Client({ source }).streamEvents(ENTITY_PID, { kind: "log" }));
+      expect(err).toBeInstanceOf(RecordKindError);
+    });
+
+    it("without kind, an entity stream streams as before", async () => {
+      await publishRecords(ENTITY_PID, [{ from: 1n, to: 3n, records: [op(1n), op(2n)] }]);
+      const out: CanonicalRecord[] = [];
+      for await (const e of new Client({ source }).streamEvents(ENTITY_PID)) {
+        expectTypeOf(e).toEqualTypeOf<CanonicalRecord>();
+        out.push(e);
+      }
+      expect(out).toHaveLength(2);
+    });
+
+    it.each([
+      ["an address selector", { address: event(1n).contractAddress }, {}],
+      ["addresses", PID, { addresses: [event(1n).contractAddress] }],
+      ["eventTopics", PID, { eventTopics: [event(1n).eventTopic] }],
+    ] as [string, StreamTarget, StreamOptions][])("kind 'entity' with %s throws up front", async (_, target, extra) => {
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      const err = await caught(
+        new Client({ source }).streamEvents(target, { kind: "entity", ...extra }),
+      );
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toMatch(/kind 'entity' cannot be combined/);
+    });
+  });
+
+  describe("requireLogFields", () => {
+    const TX = `0x${"ab".repeat(32)}` as const;
+    // Publish one chunk; `withTxHash` declares transactionHash (the /v2 shape).
+    async function publishLogs(withTxHash: boolean): Promise<void> {
+      const archive = new ChunkArchive(source);
+      const manifest = await Manifest.load(source);
+      if (withTxHash) await manifest.setProtocolMeta(PID, { extraLogFields: ["transactionHash"] });
+      const events = [1n, 2n].map((b) =>
+        withTxHash ? { ...event(b), transactionHash: TX } : event(b),
+      );
+      await manifest.appendChunk(PID, await archive.seal(PID, events, { from: 1n, to: 3n }));
+      await manifest.flush();
+    }
+    async function caught(it: AsyncIterable<unknown>): Promise<unknown> {
+      try {
+        for await (const _ of it) void _;
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    }
+
+    it("streams a stream that declares the field, typed as present with kind 'log'", async () => {
+      await publishLogs(true);
+      const hashes: string[] = [];
+      const stream = new Client({ source }).streamEvents(PID, {
+        kind: "log",
+        requireLogFields: ["transactionHash"],
+      });
+      for await (const e of stream) {
+        expectTypeOf(e).toEqualTypeOf<LogWith<"transactionHash">>();
+        expectTypeOf(e.transactionHash).toEqualTypeOf<`0x${string}`>();
+        hashes.push(e.transactionHash);
+      }
+      expect(hashes).toEqual([TX, TX]);
+    });
+
+    it("throws MissingLogFieldsError before any chunk fetch when the stream lacks the field", async () => {
+      await publishLogs(false);
+      source.getCalls = [];
+      const err = await caught(
+        new Client({ source }).streamEvents(PID, { kind: "log", requireLogFields: ["transactionHash"] }),
+      );
+      expect(err).toBeInstanceOf(MissingLogFieldsError);
+      expect(err).toMatchObject({ protocolId: PID, missing: ["transactionHash"], declared: [] });
+      expect(source.getCalls).toEqual(["index.json"]);
+    });
+
+    it("checks at runtime without kind, too", async () => {
+      await publishLogs(false);
+      const err = await caught(
+        new Client({ source }).streamEvents(PID, { requireLogFields: ["transactionHash"] }),
+      );
+      expect(err).toBeInstanceOf(MissingLogFieldsError);
+    });
+
+    it("an empty list requires nothing", async () => {
+      await publishLogs(false);
+      const err = await caught(new Client({ source }).streamEvents(PID, { kind: "log", requireLogFields: [] }));
+      expect(err).toBeUndefined();
+    });
+
+    it("throws up front with kind 'entity'", async () => {
+      await publishLogs(true);
+      const err = await caught(
+        new Client({ source }).streamEvents(PID, { kind: "entity", requireLogFields: ["transactionHash"] }),
+      );
+      expect((err as Error).message).toMatch(/kind 'entity' cannot be combined/);
+    });
+  });
+
+  describe("hot head gone from an outdated snapshot", () => {
+    // Snapshot A: sealed [1,5) + hot [5,9). The client caches A (manifestTtlMs).
+    // Then a producer run seals [5,12), publishes hot [12,15) and deletes A's
+    // hot file, so A's hot head 404s.
+    let client: Client;
+    let staleHot: string;
+    beforeEach(async () => {
+      await publish(
+        source,
+        [{ from: 1n, to: 5n, events: [event(1n), event(3n)] }],
+        { from: 5n, to: 9n, events: [event(5n), event(7n)] },
+      );
+      client = new Client({ source, manifestTtlMs: 60_000 });
+      await client.coverage(PID); // caches snapshot A
+      staleHot = (await client.fetchManifest()).hotHead(PID)!.file;
+    });
+    const advanceProducer = async (): Promise<void> => {
+      await publish(
+        source,
+        [{ from: 5n, to: 12n, events: [event(5n), event(7n), event(10n)] }],
+        { from: 12n, to: 15n, events: [event(13n)] },
+      );
+      source.data.delete(staleHot);
+    };
+
+    it("resumes from a fresh manifest, each record once, capped at the snapshot's coverage", async () => {
+      await advanceProducer();
+      const got = await collect(client.streamEvents(PID));
+      // 10 and 13 are past A's coverage end (9): the caller sized its stream by A.
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x3", "0x5", "0x7"]);
+    });
+
+    it("honors an explicit toBlock when resuming", async () => {
+      await advanceProducer();
+      const got = await collect(client.streamEvents(PID, { toBlock: 7n }));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x3", "0x5"]);
+    });
+
+    it("makes the fresh manifest the cached snapshot", async () => {
+      await advanceProducer();
+      await collect(client.streamEvents(PID));
+      expect((await client.coverage(PID)).lastCoveredBlock).toBe(15n);
+    });
+
+    it("rethrows ChunkNotFoundError after one refresh when the manifest has not moved", async () => {
+      // The CDN still serves A: the hot file is gone but no newer manifest is visible.
+      source.data.delete(staleHot);
+      source.getCalls = [];
+      await expect(collect(client.streamEvents(PID))).rejects.toBeInstanceOf(ChunkNotFoundError);
+      expect(source.getCalls.filter((k) => k === "index.json")).toHaveLength(1);
+    });
+  });
+
+  describe("manifest snapshot cache (manifestTtlMs)", () => {
+    it("shares one index.json fetch across sequential and concurrent calls", async () => {
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      const client = new Client({ source, manifestTtlMs: 60_000 });
+      source.getCalls = [];
+      const [a, b] = await Promise.all([client.coverage(PID), client.coverage(PID)]);
+      await client.listProtocols();
+      expect(source.getCalls.filter((k) => k === "index.json")).toHaveLength(1);
+      expect(a).toEqual(b);
+    });
+
+    it("serves a fresh snapshot after the TTL expires", async () => {
+      // Fake clock: the TTL is a Date.now() deadline, so time can be advanced
+      // deterministically instead of slept through.
+      vi.useFakeTimers();
+      try {
+        await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+        const client = new Client({ source, manifestTtlMs: 5 });
+        expect((await client.coverage(PID)).lastCoveredBlock).toBe(2n);
+        vi.advanceTimersByTime(6);
+        await publish(source, [
+          { from: 1n, to: 2n, events: [event(1n)] },
+          { from: 2n, to: 3n, events: [event(2n)] },
+        ]);
+        expect((await client.coverage(PID)).lastCoveredBlock).toBe(3n);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not cache failures", async () => {
+      const client = new Client({ source, manifestTtlMs: 60_000 });
+      await expect(client.fetchManifest()).rejects.toThrow(/manifest not found/);
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      expect((await client.coverage(PID)).protocolId).toBe(PID);
+    });
+
+    it("keeps coverage and stream on the same snapshot", async () => {
+      await publish(source, [{ from: 1n, to: 2n, events: [event(1n)] }]);
+      const client = new Client({ source, manifestTtlMs: 60_000 });
+      const before = (await client.coverage(PID)).lastCoveredBlock;
+      // A new publication lands after coverage was read: the stream still uses
+      // the SAME snapshot (no second index.json fetch, no disagreement).
+      await publish(source, [
+        { from: 1n, to: 2n, events: [event(1n)] },
+        { from: 2n, to: 3n, events: [event(2n)] },
+      ]);
+      const got = await collect(client.streamEvents(PID));
+      expect(got).toHaveLength(1);
+      expect(before).toBe(2n);
+    });
   });
 
   describe("streamEvents address filter", () => {
@@ -278,6 +666,16 @@ describe("Client", () => {
       expect(await client.resolveProtocolId({ address: ADDR_A })).toBe("tornado-cash-1-eth-0.1");
     });
 
+    it("coverage resolves a selector and reports both ends (end exclusive)", async () => {
+      await publishStream("tornado-cash-1-eth-0.1", ADDR_A, "0x1", [evAt(ADDR_A, 1n)]);
+      const client = new Client({ source });
+      expect(await client.coverage({ address: ADDR_A })).toEqual({
+        protocolId: "tornado-cash-1-eth-0.1",
+        firstCoveredBlock: 1n,
+        lastCoveredBlock: 10n, // sealed [1,10): 9 is the last block with data
+      });
+    });
+
     it("matches the address case-insensitively and honors the chainId guard", async () => {
       await publishStream("tornado-cash-1-eth-0.1", ADDR_A, "0x1", [evAt(ADDR_A, 1n)]);
       const client = new Client({ source });
@@ -287,11 +685,11 @@ describe("Client", () => {
       expect(got).toHaveLength(1);
     });
 
-    it("throws when no stream tracks the address", async () => {
+    it("throws NotPublishedError when no stream tracks the address", async () => {
       await publishStream("tornado-cash-1-eth-0.1", ADDR_A, "0x1", [evAt(ADDR_A, 1n)]);
       const client = new Client({ source });
       await expect(collect(client.streamEvents({ address: ADDR_B }))).rejects.toThrow(
-        /no stream tracks/,
+        NotPublishedError,
       );
     });
 
@@ -300,15 +698,27 @@ describe("Client", () => {
       const client = new Client({ source });
       await expect(
         collect(client.streamEvents({ address: ADDR_A, chainId: "0xaa36a7" })),
-      ).rejects.toThrow(/no stream tracks/);
+      ).rejects.toThrow(NotPublishedError);
     });
 
-    it("throws when the address matches multiple streams", async () => {
+    it("throws AmbiguousStreamError when the address matches multiple streams", async () => {
       await publishStream("tornado-cash-1-eth-0.1", ADDR_A, "0x1", [evAt(ADDR_A, 1n)]);
       await publishStream("railgun-1-main", ADDR_A, "0x1", [evAt(ADDR_A, 2n)]);
       const client = new Client({ source });
       await expect(collect(client.streamEvents({ address: ADDR_A }))).rejects.toThrow(
-        /multiple streams/,
+        AmbiguousStreamError,
+      );
+    });
+
+    it("does not report a missing manifest as NotPublishedError", async () => {
+      // The whole point of the typed error: a consumer that catches
+      // NotPublishedError to fall back to the chain must NOT also catch
+      // "the source is unreachable / unsigned / corrupt".
+      const client = new Client({ source }); // nothing published
+      const attempt = client.resolveProtocolId({ address: ADDR_A });
+      await expect(attempt).rejects.toThrow(/manifest not found/);
+      await expect(client.resolveProtocolId({ address: ADDR_A })).rejects.not.toThrow(
+        NotPublishedError,
       );
     });
 

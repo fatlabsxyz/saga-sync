@@ -1,12 +1,13 @@
-import type { CanonicalEvent, CanonicalRecord } from "@saga-sync/core";
+import type { CanonicalEntity, CanonicalEvent, CanonicalRecord } from "@saga-sync/core";
 import { isEntityRecord } from "@saga-sync/core";
-import type { Hex } from "@saga-sync/core";
+import type { Hex, ExtraLogField } from "@saga-sync/core";
 import type { Store } from "@saga-sync/core";
 import type { ChunkMeta } from "@saga-sync/core";
 import { Manifest } from "@saga-sync/core";
 import { decodeAndVerify, fetchChunkFrom, ChunkNotFoundError } from "./fetch.js";
 import type { ChunkExpectations } from "./verify.js";
 import { loadManifest, selectSealedChunks, selectHotHead } from "./manifest.js";
+import { SnapshotCache } from "./snapshot-cache.js";
 
 export type ClientOptions = {
   // Where the published manifest + chunks live. Typically an HttpStore over
@@ -25,9 +26,22 @@ export type ClientOptions = {
   // The algorithm is inferred from each key's length; verification passes if any
   // configured key verifies. See `LoadManifestOptions.publicKey`.
   publicKey?: string | string[];
+  // Cache the fetched (and verified) manifest in memory for this many
+  // milliseconds, so a consumer's coverage + stream round — resolveProtocolId,
+  // coverage, streamEvents — shares ONE snapshot and pays one index.json fetch
+  // instead of one per call (per manifest key). Concurrent calls coalesce into
+  // a single in-flight fetch; a failed fetch is never cached. Default 0: every
+  // fetchManifest goes to the source. Hot heads are unaffected: streamEvents
+  // always re-reads the chunk files for a hot head it selected from the
+  // snapshot.
+  manifestTtlMs?: number;
 };
 
 export type StreamOptions = {
+  // Block window, half-open like the chunk ranges: records are yielded with
+  // fromBlock <= blockNumber < toBlock. Enforced per record at emit — chunk
+  // selection is coarse (chunks merely overlapping are fetched), so records of
+  // a straddling chunk outside the window are dropped here.
   fromBlock?: bigint;
   toBlock?: bigint;
   // Restrict the stream to events emitted by these contract addresses. Useful
@@ -43,7 +57,30 @@ export type StreamOptions = {
   // `addresses`: case-insensitive, post-decode, and throws on a topic the stream
   // does not track (see the manifest's `trackedEventTopics`).
   eventTopics?: Hex[];
+  // Assert the stream's record kind (SPEC §3.4: a stream carries one kind).
+  // 'log' types the stream as CanonicalEvent, 'entity' as CanonicalEntity; the
+  // first record of the other kind in any fetched chunk — in-window or not —
+  // throws RecordKindError rather than being skipped, so pointing a consumer at
+  // the wrong stream fails loudly instead of yielding an empty history. The
+  // manifest does not declare a stream's kind, so this surfaces on the first
+  // chunk, not up front. Omit to accept either kind (CanonicalRecord).
+  kind?: RecordKind;
+  // Optional log fields the caller needs on every record, e.g.
+  // ["transactionHash"]. Checked against the stream's declared
+  // `extraLogFields` before any chunk is fetched: an undeclared one throws
+  // MissingLogFieldsError (typically the wrong publication — the root instead
+  // of /v2). A declared field is already enforced on every record by chunk
+  // verification, so this up-front check is the whole guarantee. Together with
+  // kind 'log' the yielded type marks the fields as present; without it the
+  // runtime check still applies. Cannot be combined with kind 'entity'.
+  requireLogFields?: readonly ExtraLogField[];
 };
+
+// A log carrying the required extra fields `F` (see StreamOptions.requireLogFields).
+export type LogWith<F extends ExtraLogField> = CanonicalEvent & Required<Pick<CanonicalEvent, F>>;
+
+// The two record kinds of SPEC §3.4.
+export type RecordKind = "log" | "entity";
 
 // Selects a stream by an on-chain contract address instead of its protocol id.
 // The client resolves it against the manifest's `trackedAddresses` (and
@@ -59,6 +96,14 @@ export type ProtocolSelector = {
 // `streamEvents` accepts either a protocol id or an address selector.
 export type StreamTarget = string | ProtocolSelector;
 
+// One stream's covered range from a single manifest snapshot; see
+// `Client.coverage`. `lastCoveredBlock` is the exclusive coverage end.
+export type StreamCoverage = {
+  protocolId: string;
+  firstCoveredBlock: bigint | null;
+  lastCoveredBlock: bigint | null;
+};
+
 const DEFAULT_CONCURRENCY = 4;
 
 // The consumer's entry point. Holds a (source, optional cache) pair and offers
@@ -69,6 +114,7 @@ export class Client {
   private readonly cache: Store | undefined;
   private readonly concurrency: number;
   private readonly publicKey: string | string[] | undefined;
+  private readonly manifestCache: SnapshotCache<Manifest>;
 
   constructor(opts: ClientOptions) {
     this.source = opts.source;
@@ -78,12 +124,40 @@ export class Client {
     if (!Number.isInteger(this.concurrency) || this.concurrency < 1) {
       throw new Error(`concurrency must be a positive integer; got ${opts.concurrency}`);
     }
+    // SnapshotCache validates ttlMs; a bad manifestTtlMs throws here.
+    this.manifestCache = new SnapshotCache(opts.manifestTtlMs ?? 0);
   }
 
-  // Layer 1: fetch and parse the manifest (verifying its signature when a public
-  // key was configured).
+  // Layer 1: Fetch and parse the manifest (verifying the signature when a public
+  // key was configured). Snapshots are cached per key for `manifestTtlMs`.
   fetchManifest(key: string = "index.json"): Promise<Manifest> {
-    return loadManifest(this.source, key, { publicKey: this.publicKey });
+    return this.manifestCache.get(key, () =>
+      loadManifest(this.source, key, { publicKey: this.publicKey }),
+    );
+  }
+
+  // Bypass the snapshot cache: fetch the manifest from the source and make it
+  // the cached snapshot. Used when the cached one proved outdated.
+  private refreshManifest(key: string = "index.json"): Promise<Manifest> {
+    return this.manifestCache.refresh(key, () =>
+      loadManifest(this.source, key, { publicKey: this.publicKey }),
+    );
+  }
+
+  // Coverage of one stream from ONE manifest snapshot: resolves a selector (if
+  // given) and reports the covered range. `firstCoveredBlock` is inclusive,
+  // `lastCoveredBlock` is the EXCLUSIVE end (SPEC §5) — data exists up to it
+  // minus one; a chain scan resumes AT it. Both null when the stream has no
+  // chunks yet (or the id is unknown). Throws NotPublishedError /
+  // AmbiguousStreamError for selectors, like resolveProtocolId.
+  async coverage(target: StreamTarget): Promise<StreamCoverage> {
+    const manifest = await this.fetchManifest();
+    const protocolId = typeof target === "string" ? target : resolveOne(manifest, target);
+    return {
+      protocolId,
+      firstCoveredBlock: manifest.firstCoveredBlock(protocolId),
+      lastCoveredBlock: manifest.lastCoveredBlock(protocolId),
+    };
   }
 
   // Layer 2: fetch one chunk by its manifest entry. Goes through the cache
@@ -110,21 +184,69 @@ export class Client {
     return (prefix === undefined ? ids : ids.filter((id) => matchesFamily(id, prefix))).sort();
   }
 
-  // Resolve an address selector to exactly one stream id (or throw if none / more
-  // than one match). Exposed so a caller can resolve without streaming.
+  // Resolve an address selector to exactly one stream id. Exposed so a caller
+  // can resolve without streaming. Throws NotPublishedError when no stream
+  // tracks the address (the "fall back to the chain" signal) and
+  // AmbiguousStreamError when more than one does; all other throws are fetch
+  // or verification failures.
   async resolveProtocolId(selector: ProtocolSelector): Promise<string> {
     return resolveOne(await this.fetchManifest(), selector);
   }
 
   // Layer 3: merged event stream for a protocol. Yields events in block order
-  // across all sealed chunks in the optional [fromBlock, toBlock) window,
-  // then the hot head (re-fetched every call, never cached). `target` is either
-  // a protocol id or an address selector; a selector resolves to one stream and
-  // implicitly filters to that address.
+  // across all sealed chunks in the optional half-open [fromBlock, toBlock)
+  // window, then the hot head (re-fetched every call, never cached). The window
+  // is enforced per event: a chunk straddling a bound is fetched whole but only
+  // its in-window events are emitted. `target` is either a protocol id or an
+  // address selector; a selector resolves to one stream and implicitly filters
+  // to that address. Throws StreamGapError when the published chain has a hole
+  // (interior or sealed→hot seam) inside the window — a consumer must fill it
+  // from the chain or fail, never silently miss those events.
+  //
+  // `opts.kind` narrows the yielded type and asserts the stream's record kind;
+  // see StreamOptions.kind.
+  //
+  // A hot head that is gone (ChunkNotFoundError) means the snapshot is
+  // outdated: the producer replaced that file since. The stream then re-fetches
+  // the manifest once, bypassing manifestTtlMs, and resumes from it where the
+  // sealed chunks left off, never past the outdated snapshot's coverage — so it
+  // stays consistent with a coverage() answer from that snapshot. If the fresh
+  // manifest cannot finish the stream (the CDN still serves the old one, or it
+  // covers less), the original ChunkNotFoundError is thrown.
+  streamEvents<F extends ExtraLogField>(
+    target: StreamTarget,
+    opts: StreamOptions & { kind: "log"; requireLogFields: readonly F[] },
+  ): AsyncGenerator<LogWith<F>, void, void>;
+  streamEvents(
+    target: StreamTarget,
+    opts: StreamOptions & { kind: "log" },
+  ): AsyncGenerator<CanonicalEvent, void, void>;
+  streamEvents(
+    target: StreamTarget,
+    opts: StreamOptions & { kind: "entity" },
+  ): AsyncGenerator<CanonicalEntity, void, void>;
+  streamEvents(
+    target: StreamTarget,
+    opts?: StreamOptions,
+  ): AsyncGenerator<CanonicalRecord, void, void>;
   async *streamEvents(
     target: StreamTarget,
     opts: StreamOptions = {},
   ): AsyncGenerator<CanonicalRecord, void, void> {
+    // Address and topic are log fields: with them, an entity stream could only
+    // ever yield nothing, so asking for both is a contradiction, not a filter.
+    if (
+      opts.kind === "entity" &&
+      (typeof target !== "string" ||
+        opts.addresses !== undefined ||
+        opts.eventTopics !== undefined ||
+        opts.requireLogFields !== undefined)
+    ) {
+      throw new Error(
+        "streamEvents: kind 'entity' cannot be combined with an address selector, " +
+          "addresses, eventTopics or requireLogFields (those are log fields)",
+      );
+    }
     const manifest = await this.fetchManifest();
     let protocolId: string;
     let effectiveOpts = opts;
@@ -139,6 +261,33 @@ export class Client {
       protocolId = resolveOne(manifest, target);
       effectiveOpts = { ...opts, addresses: [target.address] };
     }
+
+    // A required log field the stream does not declare can never appear: the
+    // chunk check enforces exactly the declared set. Fail before any fetch.
+    const declared = manifest.extraLogFields(protocolId) ?? [];
+    const missing = (opts.requireLogFields ?? []).filter((f) => !declared.includes(f));
+    if (missing.length > 0) throw new MissingLogFieldsError(protocolId, missing, declared);
+    yield* this.streamSnapshot(manifest, protocolId, effectiveOpts, true);
+  }
+
+  // streamEvents over one manifest snapshot, after resolution and option checks.
+  // `mayRefresh`: whether a missing hot head may trigger one manifest refresh.
+  private async *streamSnapshot(
+    manifest: Manifest,
+    protocolId: string,
+    effectiveOpts: StreamOptions,
+    mayRefresh: boolean,
+  ): AsyncGenerator<CanonicalRecord, void, void> {
+    const declared = manifest.extraLogFields(protocolId) ?? [];
+    // Refuse to stream a window that straddles a hole (interior or sealed→hot
+    // seam): silently skipping the range would drop its events (SPEC §3.5).
+    const { fromBlock, toBlock } = effectiveOpts;
+    const straddling = uncoveredGaps(manifest, protocolId).filter(
+      (g) =>
+        (toBlock === undefined || g.from < toBlock) &&
+        (fromBlock === undefined || g.to > fromBlock),
+    );
+    if (straddling.length > 0) throw new StreamGapError(protocolId, straddling);
     const sealed = selectSealedChunks(manifest.sealedChunks(protocolId), effectiveOpts);
     const hot = selectHotHead(manifest.hotHead(protocolId), effectiveOpts);
     const keepAddress = buildSetFilter(
@@ -155,19 +304,97 @@ export class Client {
       "event topic(s)",
       (e) => e.eventTopic,
     );
-    const keep = (e: CanonicalRecord): boolean => keepAddress(e) && keepTopic(e);
-    const expect: ChunkExpectations = {
-      extraLogFields: manifest.extraLogFields(protocolId) ?? [],
+    // Enforce the window per record: chunk selection is by overlap, so a chunk
+    // straddling fromBlock/toBlock also holds records outside the window.
+    const keep = (e: CanonicalRecord): boolean => {
+      const b = BigInt(e.blockNumber);
+      return (
+        (fromBlock === undefined || b >= fromBlock) &&
+        (toBlock === undefined || b < toBlock) &&
+        keepAddress(e) &&
+        keepTopic(e)
+      );
     };
+    // Checked on every fetched record, before the window, sealed/hot overlap
+    // and filters, which would otherwise hide a wrong-kind record.
+    const { kind } = effectiveOpts;
+    const checkKind = (e: CanonicalRecord): void => {
+      if (kind === undefined) return;
+      const entity = isEntityRecord(e);
+      if (entity !== (kind === "entity")) {
+        throw new RecordKindError(protocolId, kind, entity ? e.entity : "log");
+      }
+    };
+    const expect: ChunkExpectations = { extraLogFields: declared };
 
     for await (const events of this.fetchSealedOrdered(sealed, expect)) {
-      for (const event of events) if (keep(event)) yield event;
+      for (const event of events) {
+        checkKind(event);
+        if (keep(event)) yield event;
+      }
     }
 
-    if (hot) {
-      const events = await fetchChunkFrom(this.source, hot, expect);
-      for (const event of events) if (keep(event)) yield event;
+    // Post-crash overlap: the producer sealed a chunk but died before clearing
+    // the hot head, so the hot head re-serves blocks the sealed chain already
+    // covers. Sealed is authoritative there; emitting both would duplicate
+    // those records. So the hot head is only fetched when both it and the
+    // window reach past the sealed chain's (exclusive) end.
+    const sealedChain = manifest.sealedChunks(protocolId);
+    const sealedEnd =
+      sealedChain.length > 0 ? BigInt(sealedChain[sealedChain.length - 1]!.toBlock) : null;
+    const coveredBySealed = (block: bigint): boolean => sealedEnd !== null && block < sealedEnd;
+    const hotReachesPastSealed = hot !== undefined && !coveredBySealed(BigInt(hot.toBlock) - 1n);
+    const windowReachesPastSealed = toBlock === undefined || !coveredBySealed(toBlock - 1n);
+    if (!hotReachesPastSealed || !windowReachesPastSealed) return;
+
+    let hotRecords: CanonicalRecord[];
+    try {
+      hotRecords = await fetchChunkFrom(this.source, hot, expect);
+    } catch (err) {
+      const hotHeadGone = err instanceof ChunkNotFoundError;
+      if (!hotHeadGone || !mayRefresh) throw err;
+      yield* this.resumeFromFreshManifest(manifest, protocolId, effectiveOpts, sealedEnd, err);
+      return;
     }
+    for (const record of hotRecords) {
+      checkKind(record);
+      if (coveredBySealed(BigInt(record.blockNumber))) continue;
+      if (keep(record)) yield record;
+    }
+  }
+
+  // The hot head of `stale` is gone. Everything in the window below
+  // `staleSealedEnd` (the exclusive end of stale's sealed chain) has been
+  // emitted; continue from there with a freshly fetched manifest, capped at
+  // stale's coverage end so the stream never outruns the snapshot the caller
+  // sized it by.
+  private async *resumeFromFreshManifest(
+    stale: Manifest,
+    protocolId: string,
+    opts: StreamOptions,
+    staleSealedEnd: bigint | null,
+    hotHeadMissing: ChunkNotFoundError,
+  ): AsyncGenerator<CanonicalRecord, void, void> {
+    const fresh = await this.refreshManifest();
+    const resumeTo = opts.toBlock ?? stale.lastCoveredBlock(protocolId);
+    const freshCoverageEnd = fresh.lastCoveredBlock(protocolId);
+    const freshCoversWindow =
+      resumeTo !== null && freshCoverageEnd !== null && freshCoverageEnd >= resumeTo;
+    // The same manifest again (the CDN still serves it) names the same missing file.
+    const freshReplacedHotHead =
+      fresh.hotHead(protocolId)?.file !== stale.hotHead(protocolId)?.file;
+    if (!freshCoversWindow || !freshReplacedHotHead) throw hotHeadMissing;
+
+    const alreadyEmittedTo =
+      staleSealedEnd !== null && (opts.fromBlock === undefined || staleSealedEnd > opts.fromBlock)
+        ? staleSealedEnd
+        : opts.fromBlock;
+    yield* this.streamSnapshot(
+      fresh,
+      protocolId,
+      { ...opts, fromBlock: alreadyEmittedTo, toBlock: resumeTo },
+      false,
+    );
   }
 
   // Cache-aware sealed fetch: check cache → on miss, fetch from source, verify,
@@ -217,10 +444,125 @@ function matchesFamily(id: string, prefix: string): boolean {
   return id === prefix || id.startsWith(`${prefix}-`);
 }
 
+// Thrown when an address selector matches no stream in the manifest: the
+// publisher simply does not serve this address. This is the ONLY resolution
+// failure that means "fall back to the chain". Network failures, digest
+// mismatches, and signature errors throw their own types instead — a consumer
+// catching this must not swallow those (SPEC §3.5: "not published" is neither
+// "did not happen" nor "failed to verify").
+export class NotPublishedError extends Error {
+  readonly selector: ProtocolSelector;
+  constructor(selector: ProtocolSelector, on: string) {
+    super(`no stream tracks address ${selector.address}${on} in this manifest`);
+    this.name = "NotPublishedError";
+    this.selector = selector;
+  }
+}
+
+// Thrown when an address selector matches more than one stream. The data is
+// published — the selector is underspecified — so treating this as
+// "not published" (e.g. silently switching to RPC) would hide a misconfiguration.
+export class AmbiguousStreamError extends Error {
+  readonly selector: ProtocolSelector;
+  readonly matches: string[];
+  constructor(selector: ProtocolSelector, on: string, matches: string[]) {
+    super(
+      `address ${selector.address}${on} matches multiple streams ` +
+        `(${matches.join(", ")}); pass a protocol id to disambiguate`,
+    );
+    this.name = "AmbiguousStreamError";
+    this.selector = selector;
+    this.matches = matches;
+  }
+}
+
+// All holes in a stream's publication: interior holes reported by
+// manifest.gaps(), plus — when a hot head sits behind sealed chunks — a
+// non-adjacent sealed→hot seam [sealedTo, hotFrom), which breaks the
+// partition invariant of SPEC §5 just as much as an interior hole. An overlap
+// at the seam (hotFrom < sealedTo) is NOT a gap: the post-crash hot head
+// legitimately re-serves sealed blocks.
+function uncoveredGaps(
+  manifest: Manifest,
+  protocolId: string,
+): { from: bigint; to: bigint }[] {
+  const holes = manifest
+    .gaps(protocolId)
+    .map((g) => ({ from: BigInt(g.from), to: BigInt(g.to) }));
+  const sealed = manifest.sealedChunks(protocolId);
+  const hot = manifest.hotHead(protocolId);
+  if (sealed.length > 0 && hot !== undefined) {
+    const sealedTo = BigInt(sealed[sealed.length - 1]!.toBlock);
+    const hotFrom = BigInt(hot.fromBlock);
+    if (hotFrom > sealedTo) holes.push({ from: sealedTo, to: hotFrom });
+  }
+  return holes;
+}
+
+// Thrown by streamEvents when the publication has a hole inside the requested
+// window. Streaming past it would silently drop the events in the hole — the
+// worst failure a state-sync source can have (SPEC §3.5: the consumer would
+// read "not published" as "did not happen"). The consumer decides: fill the
+// listed ranges from the chain, or fail — never a truncated stream by default.
+// Carries every gap (half-open block ranges) the window intersects.
+export class StreamGapError extends Error {
+  readonly protocolId: string;
+  readonly gaps: { from: bigint; to: bigint }[];
+  constructor(protocolId: string, gaps: { from: bigint; to: bigint }[]) {
+    super(
+      `stream "${protocolId}" has ${gaps.length} gap(s) within the requested window: ` +
+        gaps.map((g) => `[0x${g.from.toString(16)},0x${g.to.toString(16)})`).join(", ") +
+        `; refusing to stream across a hole`,
+    );
+    this.name = "StreamGapError";
+    this.protocolId = protocolId;
+    this.gaps = gaps;
+  }
+}
+
+// Thrown by streamEvents with `kind` set when a fetched record is of the other
+// kind: the target is not the stream the caller thinks it is. `found` is the
+// entity kind name (e.g. "railgun-operation") or "log".
+export class RecordKindError extends Error {
+  readonly protocolId: string;
+  readonly expected: RecordKind;
+  readonly found: string;
+  constructor(protocolId: string, expected: RecordKind, found: string) {
+    super(
+      `stream "${protocolId}" carries ${found === "log" ? "log" : `entity ("${found}")`} ` +
+        `records, but kind '${expected}' was requested`,
+    );
+    this.name = "RecordKindError";
+    this.protocolId = protocolId;
+    this.expected = expected;
+    this.found = found;
+  }
+}
+
+// Thrown by streamEvents when `requireLogFields` names a field the stream does
+// not declare in its manifest `extraLogFields`, so no record can carry it.
+// Usually a configuration error (e.g. the root publication instead of /v2):
+// falling back to the chain would hide it, so a consumer should fail.
+export class MissingLogFieldsError extends Error {
+  readonly protocolId: string;
+  readonly missing: ExtraLogField[];
+  readonly declared: ExtraLogField[];
+  constructor(protocolId: string, missing: ExtraLogField[], declared: ExtraLogField[]) {
+    super(
+      `stream "${protocolId}" does not publish required log field(s) ${missing.join(", ")}; ` +
+        `declared extraLogFields: [${declared.join(", ")}]`,
+    );
+    this.name = "MissingLogFieldsError";
+    this.protocolId = protocolId;
+    this.missing = missing;
+    this.declared = declared;
+  }
+}
+
 // Resolve an address selector against a manifest to exactly one protocol id.
 // Matches on `trackedAddresses` (case-insensitive) and, when given, `chainId`
-// (compared numerically). Throws on zero or multiple matches — a selector must
-// name one stream.
+// (compared numerically). Throws NotPublishedError on zero matches and
+// AmbiguousStreamError on multiple — a selector must name one stream.
 function resolveOne(manifest: Manifest, selector: ProtocolSelector): string {
   const addr = selector.address.toLowerCase();
   const matches = manifest.protocolIds().filter((id) => {
@@ -231,17 +573,8 @@ function resolveOne(manifest: Manifest, selector: ProtocolSelector): string {
     return cid !== undefined && sameQuantity(cid, selector.chainId);
   });
   const on = selector.chainId ? ` on chain ${selector.chainId}` : "";
-  if (matches.length === 0) {
-    throw new Error(
-      `streamEvents: no stream tracks address ${selector.address}${on} in this manifest`,
-    );
-  }
-  if (matches.length > 1) {
-    throw new Error(
-      `streamEvents: address ${selector.address}${on} matches multiple streams ` +
-        `(${matches.join(", ")}); pass a protocol id to disambiguate`,
-    );
-  }
+  if (matches.length === 0) throw new NotPublishedError(selector, on);
+  if (matches.length > 1) throw new AmbiguousStreamError(selector, on, matches);
   return matches[0]!;
 }
 

@@ -211,7 +211,11 @@ export class Manifest {
     return this.data.availableProtocols[protocolId]?.extraLogFields;
   }
 
-  // Highest block any artifact (sealed chunk or hot head) covers for a protocol.
+  // The EXCLUSIVE upper end of a protocol's coverage: the highest `toBlock`
+  // across artifacts (sealed chunk or hot head). Chunk ranges are half-open
+  // (SPEC §5), so blocks [firstCoveredBlock, this) are covered and this block
+  // itself is NOT: the highest block with data is this minus one. A consumer
+  // resuming an on-chain scan starts AT this block, not at this + 1.
   // Robust to the post-crash overlap case where a sealed chunk consumed the hot
   // head's range but the hot-head entry wasn't yet cleared — takes the max.
   lastCoveredBlock(protocolId: string): bigint | null {
