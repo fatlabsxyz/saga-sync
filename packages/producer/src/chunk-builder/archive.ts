@@ -76,6 +76,17 @@ export class ChunkArchive {
   }
 
   async delete(meta: ChunkMeta): Promise<void> {
-    await this.store.delete(meta.file);
+    await this.deleteFile(meta.file);
+  }
+
+  // Every hot-head file of a protocol present in the store, referenced or not.
+  // The "-[" after the id keeps "p-1" from listing "p-10"'s files.
+  async listHotFiles(protocolId: string): Promise<string[]> {
+    const keys = await this.store.list(`${protocolId}-[`);
+    return keys.filter((k) => k.endsWith(".hot.jsonl.gz"));
+  }
+
+  async deleteFile(file: string): Promise<void> {
+    await this.store.delete(file);
   }
 }

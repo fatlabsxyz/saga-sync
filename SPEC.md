@@ -282,6 +282,8 @@ This prevents clients from encountering a manifest that references chunks that d
 
 If the scraper crashes between steps 1 and 3, orphaned chunk files may exist. These are harmless (unreferenced) and can be cleaned up periodically.
 
+A file the new manifest no longer references (a superseded hot head) MUST NOT be deleted at commit time. Readers may still hold the previous manifest — from a CDN cache or their own — and fetch the files it names; deleting them turns those reads into missing-chunk failures. A scraper MUST keep such a file until every cached copy of a manifest that references it has expired, e.g. by sweeping unreferenced files at the start of the next run.
+
 ## 7. Compression and Integrity
 
 ### 7.1 Compression

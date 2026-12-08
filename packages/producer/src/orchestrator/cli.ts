@@ -181,8 +181,29 @@ export function acquireLock(path: string): boolean {
   return false;
 }
 
-// Process one protocol: clean any stale hot head, loop in batches, persist the
-// final trailing accumulator as the new hot head.
+// Delete the protocol's hot-head files that the manifest, as loaded at the
+// start of this run, does not reference: heads superseded by an EARLIER run
+// (and orphans of a crashed one). A superseded head is never deleted in the run
+// that supersedes it: readers can hold the previous manifest — the CDN caches
+// index.json (max-age=30) and clients may cache it too (manifestTtlMs) — and
+// that manifest still names the old file. Deleting it there would turn their
+// stream into a ChunkNotFoundError. Waiting a full run interval (daily) gives
+// every cached copy time to expire. Call before this protocol's entry changes
+// in this run. Returns the deleted file names.
+async function sweepSupersededHotHeads(
+  archive: ChunkArchive,
+  manifest: Manifest,
+  protocolId: string,
+): Promise<string[]> {
+  const live = manifest.hotHead(protocolId)?.file;
+  const orphans = (await archive.listHotFiles(protocolId)).filter((f) => f !== live);
+  for (const file of orphans) await archive.deleteFile(file);
+  return orphans;
+}
+
+// Process one protocol: sweep hot heads superseded by earlier runs, clear any
+// stale hot head, loop in batches, persist the final trailing accumulator as
+// the new hot head.
 async function processProtocol(args: {
   source: ScraperSource;
   protocolId: string;
@@ -195,6 +216,15 @@ async function processProtocol(args: {
 }): Promise<{ ranBatches: number; sealedChunks: number; finalHotHead: ChunkMeta | null }> {
   const { manifest, archive, protocolId, protocol, tip, batchSize } = args;
 
+  // 0. Reclaim hot-head files earlier runs superseded (see the helper for why
+  // this run's own superseded files are left for the next run).
+  const swept = await sweepSupersededHotHeads(archive, manifest, protocolId);
+  if (swept.length > 0) {
+    process.stderr.write(
+      `orchestrator: ${protocolId} — swept ${swept.length} superseded hot head file(s)\n`,
+    );
+  }
+
   // 1. Resolve where to start. Take the max() of the hot head's toBlock and the
   // last sealed chunk's toBlock — robust to a crash-post-seal-pre-clear state.
   const sealedChunks = manifest.sealedChunks(protocolId);
@@ -205,14 +235,14 @@ async function processProtocol(args: {
   const recordedHotTo = recordedHot ? BigInt(recordedHot.toBlock) : null;
 
   // Stale hot head: its toBlock is no further forward than what's already
-  // sealed. Clear it from the manifest and delete the file (best-effort).
+  // sealed. Clear it from the manifest; the file is left for the next run's
+  // sweep, since readers of the published manifest may still fetch it.
   let validHot = recordedHot;
   if (recordedHot && lastSealed !== null && recordedHotTo !== null && recordedHotTo <= lastSealed) {
     process.stderr.write(
       `orchestrator: ${protocolId} — stale hot head (toBlock ${recordedHot.toBlock} <= sealed ${numberToHex(lastSealed)}); cleaning up\n`,
     );
     await manifest.clearHotHead(protocolId);
-    await archive.delete(recordedHot);
     validHot = undefined;
   }
 
@@ -273,13 +303,10 @@ async function processProtocol(args: {
       from: trailingState.fromBlock,
       to: tip + 1n,
     });
+    // The prior hot-head file is kept: the published manifest (and every
+    // cached copy of it) still points there until this run's write lands and
+    // the caches expire. The next run's sweep deletes it.
     await manifest.setHotHead(protocolId, finalHotHead);
-
-    // Delete the prior hot-head file if the new file has a different name
-    // (it does whenever the range advanced — i.e., always, unless a no-op tick).
-    if (validHot && validHot.file !== finalHotHead.file) {
-      await archive.delete(validHot);
-    }
   }
 
   return { ranBatches, sealedChunks: totalSealed, finalHotHead };
@@ -487,4 +514,4 @@ if (isMainModule()) {
   });
 }
 
-export { main, parseCliArgs, processProtocol, runPool };
+export { main, parseCliArgs, processProtocol, runPool, sweepSupersededHotHeads };
