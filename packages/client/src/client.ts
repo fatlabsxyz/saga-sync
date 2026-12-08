@@ -136,6 +136,14 @@ export class Client {
     );
   }
 
+  // Bypass the snapshot cache: fetch the manifest from the source and make it
+  // the cached snapshot. Used when the cached one proved outdated.
+  private refreshManifest(key: string = "index.json"): Promise<Manifest> {
+    return this.manifestCache.refresh(key, () =>
+      loadManifest(this.source, key, { publicKey: this.publicKey }),
+    );
+  }
+
   // Coverage of one stream from ONE manifest snapshot: resolves a selector (if
   // given) and reports the covered range. `firstCoveredBlock` is inclusive,
   // `lastCoveredBlock` is the EXCLUSIVE end (SPEC §5) — data exists up to it
@@ -197,6 +205,14 @@ export class Client {
   //
   // `opts.kind` narrows the yielded type and asserts the stream's record kind;
   // see StreamOptions.kind.
+  //
+  // A hot head that is gone (ChunkNotFoundError) means the snapshot is
+  // outdated: the producer replaced that file since. The stream then re-fetches
+  // the manifest once, bypassing manifestTtlMs, and resumes from it where the
+  // sealed chunks left off, never past the outdated snapshot's coverage — so it
+  // stays consistent with a coverage() answer from that snapshot. If the fresh
+  // manifest cannot finish the stream (the CDN still serves the old one, or it
+  // covers less), the original ChunkNotFoundError is thrown.
   streamEvents<F extends ExtraLogField>(
     target: StreamTarget,
     opts: StreamOptions & { kind: "log"; requireLogFields: readonly F[] },
@@ -251,6 +267,18 @@ export class Client {
     const declared = manifest.extraLogFields(protocolId) ?? [];
     const missing = (opts.requireLogFields ?? []).filter((f) => !declared.includes(f));
     if (missing.length > 0) throw new MissingLogFieldsError(protocolId, missing, declared);
+    yield* this.streamSnapshot(manifest, protocolId, effectiveOpts, true);
+  }
+
+  // streamEvents over one manifest snapshot, after resolution and option checks.
+  // `mayRefresh`: whether a missing hot head may trigger one manifest refresh.
+  private async *streamSnapshot(
+    manifest: Manifest,
+    protocolId: string,
+    effectiveOpts: StreamOptions,
+    mayRefresh: boolean,
+  ): AsyncGenerator<CanonicalRecord, void, void> {
+    const declared = manifest.extraLogFields(protocolId) ?? [];
     // Refuse to stream a window that straddles a hole (interior or sealed→hot
     // seam): silently skipping the range would drop its events (SPEC §3.5).
     const { fromBlock, toBlock } = effectiveOpts;
@@ -289,7 +317,7 @@ export class Client {
     };
     // Checked on every fetched record, before the window, sealed/hot overlap
     // and filters, which would otherwise hide a wrong-kind record.
-    const { kind } = opts;
+    const { kind } = effectiveOpts;
     const checkKind = (e: CanonicalRecord): void => {
       if (kind === undefined) return;
       const entity = isEntityRecord(e);
@@ -309,18 +337,64 @@ export class Client {
     // Post-crash overlap: the producer sealed a chunk but died before clearing
     // the hot head, so the hot head re-serves blocks the sealed chain already
     // covers. Sealed is authoritative there; emitting both would duplicate
-    // those records. A hot head wholly inside sealed coverage is not fetched.
-    const allSealed = manifest.sealedChunks(protocolId);
-    const sealedTo =
-      allSealed.length > 0 ? BigInt(allSealed[allSealed.length - 1]!.toBlock) : null;
-    if (hot && (sealedTo === null || BigInt(hot.toBlock) > sealedTo)) {
-      const events = await fetchChunkFrom(this.source, hot, expect);
-      for (const event of events) {
-        checkKind(event);
-        if (sealedTo !== null && BigInt(event.blockNumber) < sealedTo) continue;
-        if (keep(event)) yield event;
-      }
+    // those records. So the hot head is only fetched when both it and the
+    // window reach past the sealed chain's (exclusive) end.
+    const sealedChain = manifest.sealedChunks(protocolId);
+    const sealedEnd =
+      sealedChain.length > 0 ? BigInt(sealedChain[sealedChain.length - 1]!.toBlock) : null;
+    const coveredBySealed = (block: bigint): boolean => sealedEnd !== null && block < sealedEnd;
+    const hotReachesPastSealed = hot !== undefined && !coveredBySealed(BigInt(hot.toBlock) - 1n);
+    const windowReachesPastSealed = toBlock === undefined || !coveredBySealed(toBlock - 1n);
+    if (!hotReachesPastSealed || !windowReachesPastSealed) return;
+
+    let hotRecords: CanonicalRecord[];
+    try {
+      hotRecords = await fetchChunkFrom(this.source, hot, expect);
+    } catch (err) {
+      const hotHeadGone = err instanceof ChunkNotFoundError;
+      if (!hotHeadGone || !mayRefresh) throw err;
+      yield* this.resumeFromFreshManifest(manifest, protocolId, effectiveOpts, sealedEnd, err);
+      return;
     }
+    for (const record of hotRecords) {
+      checkKind(record);
+      if (coveredBySealed(BigInt(record.blockNumber))) continue;
+      if (keep(record)) yield record;
+    }
+  }
+
+  // The hot head of `stale` is gone. Everything in the window below
+  // `staleSealedEnd` (the exclusive end of stale's sealed chain) has been
+  // emitted; continue from there with a freshly fetched manifest, capped at
+  // stale's coverage end so the stream never outruns the snapshot the caller
+  // sized it by.
+  private async *resumeFromFreshManifest(
+    stale: Manifest,
+    protocolId: string,
+    opts: StreamOptions,
+    staleSealedEnd: bigint | null,
+    hotHeadMissing: ChunkNotFoundError,
+  ): AsyncGenerator<CanonicalRecord, void, void> {
+    const fresh = await this.refreshManifest();
+    const resumeTo = opts.toBlock ?? stale.lastCoveredBlock(protocolId);
+    const freshCoverageEnd = fresh.lastCoveredBlock(protocolId);
+    const freshCoversWindow =
+      resumeTo !== null && freshCoverageEnd !== null && freshCoverageEnd >= resumeTo;
+    // The same manifest again (the CDN still serves it) names the same missing file.
+    const freshReplacedHotHead =
+      fresh.hotHead(protocolId)?.file !== stale.hotHead(protocolId)?.file;
+    if (!freshCoversWindow || !freshReplacedHotHead) throw hotHeadMissing;
+
+    const alreadyEmittedTo =
+      staleSealedEnd !== null && (opts.fromBlock === undefined || staleSealedEnd > opts.fromBlock)
+        ? staleSealedEnd
+        : opts.fromBlock;
+    yield* this.streamSnapshot(
+      fresh,
+      protocolId,
+      { ...opts, fromBlock: alreadyEmittedTo, toBlock: resumeTo },
+      false,
+    );
   }
 
   // Cache-aware sealed fetch: check cache → on miss, fetch from source, verify,

@@ -22,10 +22,21 @@ export class SnapshotCache<T> {
 
   get(key: string, fetch: () => Promise<T>): Promise<T> {
     if (this.ttlMs <= 0) return fetch();
-    const now = Date.now();
     const hit = this.entries.get(key);
-    if (hit !== undefined && hit.expiresAt > now) return hit.value;
-    const entry = { value: fetch(), expiresAt: now + this.ttlMs };
+    if (hit !== undefined && hit.expiresAt > Date.now()) return hit.value;
+    return this.start(key, fetch);
+  }
+
+  // Fetch anew even if a fresh entry exists, and make the result the entry:
+  // for a caller that found the cached value outdated. Same failure rule as
+  // get(): a rejected refresh is dropped, never replayed.
+  refresh(key: string, fetch: () => Promise<T>): Promise<T> {
+    if (this.ttlMs <= 0) return fetch();
+    return this.start(key, fetch);
+  }
+
+  private start(key: string, fetch: () => Promise<T>): Promise<T> {
+    const entry = { value: fetch(), expiresAt: Date.now() + this.ttlMs };
     this.entries.set(key, entry);
     entry.value.catch(() => {
       if (this.entries.get(key) === entry) this.entries.delete(key);

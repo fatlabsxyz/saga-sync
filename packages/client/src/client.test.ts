@@ -7,6 +7,7 @@ import { Manifest } from "@saga-sync/core";
 import { Client, NotPublishedError, AmbiguousStreamError, StreamGapError, RecordKindError, MissingLogFieldsError } from "./client.js";
 import type { StreamOptions, StreamTarget, LogWith } from "./client.js";
 import { DigestMismatchError } from "./verify.js";
+import { ChunkNotFoundError } from "./fetch.js";
 import {
   generateKeyPair,
   signManifest,
@@ -277,6 +278,14 @@ describe("Client", () => {
       expect(got.map((e) => e.blockNumber)).toEqual(["0x8", "0x9"]);
     });
 
+    it("does not fetch the hot head for a window that ends inside sealed coverage", async () => {
+      // Window [1,9) ends at sealedTo: every in-window hot record would be skipped.
+      source.getCalls = [];
+      const got = await collect(new Client({ source }).streamEvents(PID, { toBlock: 9n }));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x5", "0x8"]);
+      expect(source.getCalls.filter((k) => k.includes(".hot."))).toEqual([]);
+    });
+
     it("does not fetch a hot head wholly inside sealed coverage", async () => {
       // Seal [9,12) on top: the hot head [5,10) is now entirely covered.
       const archive = new ChunkArchive(source);
@@ -465,6 +474,59 @@ describe("Client", () => {
         new Client({ source }).streamEvents(PID, { kind: "entity", requireLogFields: ["transactionHash"] }),
       );
       expect((err as Error).message).toMatch(/kind 'entity' cannot be combined/);
+    });
+  });
+
+  describe("hot head gone from an outdated snapshot", () => {
+    // Snapshot A: sealed [1,5) + hot [5,9). The client caches A (manifestTtlMs).
+    // Then a producer run seals [5,12), publishes hot [12,15) and deletes A's
+    // hot file, so A's hot head 404s.
+    let client: Client;
+    let staleHot: string;
+    beforeEach(async () => {
+      await publish(
+        source,
+        [{ from: 1n, to: 5n, events: [event(1n), event(3n)] }],
+        { from: 5n, to: 9n, events: [event(5n), event(7n)] },
+      );
+      client = new Client({ source, manifestTtlMs: 60_000 });
+      await client.coverage(PID); // caches snapshot A
+      staleHot = (await client.fetchManifest()).hotHead(PID)!.file;
+    });
+    const advanceProducer = async (): Promise<void> => {
+      await publish(
+        source,
+        [{ from: 5n, to: 12n, events: [event(5n), event(7n), event(10n)] }],
+        { from: 12n, to: 15n, events: [event(13n)] },
+      );
+      source.data.delete(staleHot);
+    };
+
+    it("resumes from a fresh manifest, each record once, capped at the snapshot's coverage", async () => {
+      await advanceProducer();
+      const got = await collect(client.streamEvents(PID));
+      // 10 and 13 are past A's coverage end (9): the caller sized its stream by A.
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x3", "0x5", "0x7"]);
+    });
+
+    it("honors an explicit toBlock when resuming", async () => {
+      await advanceProducer();
+      const got = await collect(client.streamEvents(PID, { toBlock: 7n }));
+      expect(got.map((e) => e.blockNumber)).toEqual(["0x1", "0x3", "0x5"]);
+    });
+
+    it("makes the fresh manifest the cached snapshot", async () => {
+      await advanceProducer();
+      await collect(client.streamEvents(PID));
+      expect((await client.coverage(PID)).lastCoveredBlock).toBe(15n);
+    });
+
+    it("rethrows ChunkNotFoundError after one refresh when the manifest has not moved", async () => {
+      // The CDN still serves A: the hot file is gone but no newer manifest is visible.
+      source.data.delete(staleHot);
+      source.getCalls = [];
+      await expect(collect(client.streamEvents(PID))).rejects.toBeInstanceOf(ChunkNotFoundError);
+      expect(source.getCalls.filter((k) => k === "index.json")).toHaveLength(1);
     });
   });
 

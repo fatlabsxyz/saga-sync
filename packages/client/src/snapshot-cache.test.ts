@@ -85,4 +85,20 @@ describe("SnapshotCache", () => {
     await cache.get("k", () => Promise.resolve(++calls));
     expect(calls).toBe(2);
   });
+
+  it("refresh fetches even while fresh and replaces the entry", async () => {
+    const cache = new SnapshotCache<number>(60_000);
+    let n = 0;
+    const fetch = async () => ++n;
+    expect(await cache.get("k", fetch)).toBe(1);
+    expect(await cache.refresh("k", fetch)).toBe(2);
+    expect(await cache.get("k", fetch)).toBe(2);
+  });
+
+  it("a rejected refresh is dropped, never replayed", async () => {
+    const cache = new SnapshotCache<number>(60_000);
+    await cache.get("k", async () => 1);
+    await expect(cache.refresh("k", async () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    expect(await cache.get("k", async () => 3)).toBe(3);
+  });
 });

@@ -204,7 +204,11 @@ were mirrored from that source and are only as good as it is.
 - **`Client`** — `streamEvents(target, opts?)` (merged sealed chunks then the hot
   head — hot-head records a sealed chunk already covers, left by a producer
   crash, are skipped rather than emitted twice — sealed fetched with a bounded-concurrency sliding window and optionally
-  cached to a local `Store`). `target` is a protocol id **or** a
+  cached to a local `Store`). If the hot head named by the snapshot is gone (the
+  producer replaced it since), the stream re-fetches the manifest once,
+  bypassing `manifestTtlMs`, and resumes where the sealed chunks left off,
+  never past the original snapshot's coverage; if the fresh manifest can't
+  finish it (the CDN still serves the old one), `ChunkNotFoundError` is thrown. `target` is a protocol id **or** a
   `{ address, chainId? }` selector. `resolveProtocolId(selector)` resolves a
   selector to an id without streaming; `coverage(target)` answers a stream's
   covered range `{ firstCoveredBlock, lastCoveredBlock }` (inclusive start,
